@@ -513,6 +513,93 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@telegram-apps/bridge@npm:^2.11.0":
+  version: 2.11.0
+  resolution: "@telegram-apps/bridge@npm:2.11.0"
+  dependencies:
+    "@telegram-apps/signals": "npm:^1.1.2"
+    "@telegram-apps/toolkit": "npm:^2.1.3"
+    "@telegram-apps/transformers": "npm:^2.2.6"
+    "@telegram-apps/types": "npm:^2.0.3"
+    better-promises: "npm:^0.4.1"
+    error-kid: "npm:^0.0.7"
+    mitt: "npm:^3.0.1"
+    valibot: "npm:1.0.0"
+  checksum: 10c0/79c193fd2591b80057594e8e300d18f49453ab7b2bc2741d7498ad99d63db3bccf445936551e049842a78553973b7ddf3ddb0e519c0d1030a0de53f889789fed
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/navigation@npm:^1.0.14":
+  version: 1.0.14
+  resolution: "@telegram-apps/navigation@npm:1.0.14"
+  checksum: 10c0/5ee6524229394acf36984f77d9d0777cbca64fbc5f8bb26271449f1692fd82a0523ac092fc86458db3b2cc9160d891d2a4e57fb0633fdfedfd4a8a58c5cbad65
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/sdk-react@npm:^3.3.9":
+  version: 3.3.9
+  resolution: "@telegram-apps/sdk-react@npm:3.3.9"
+  dependencies:
+    "@telegram-apps/sdk": "npm:^3.11.8"
+  peerDependencies:
+    "@types/react": ^17.0.0 || ^18.0.0 || ^19.0.0
+    react: ^17.0.0 || ^18.0.0 || ^19.0.0
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10c0/676425fac48db51f16436cb8a461abcc9c25967af223fb910e0f96d1aeef67f136c0b24406f3ec0939e69cd45719e554539b5c5762991bde9de9f2cfce22ff88
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/sdk@npm:^3.11.8":
+  version: 3.11.8
+  resolution: "@telegram-apps/sdk@npm:3.11.8"
+  dependencies:
+    "@telegram-apps/bridge": "npm:^2.11.0"
+    "@telegram-apps/navigation": "npm:^1.0.14"
+    "@telegram-apps/signals": "npm:^1.1.2"
+    "@telegram-apps/toolkit": "npm:^2.1.3"
+    "@telegram-apps/transformers": "npm:^2.2.6"
+    "@telegram-apps/types": "npm:^2.0.3"
+    better-promises: "npm:^0.4.1"
+    error-kid: "npm:^0.0.7"
+    valibot: "npm:1.0.0"
+  checksum: 10c0/91b590acd8df8826d775eafbc80a05e7f044fb653fdc72bfb8c50aa9b0533d974baeca030b7687692f55cca1d8c349702a11fd02dde29fb4f82a5b9e8d44eb42
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/signals@npm:^1.1.2":
+  version: 1.1.2
+  resolution: "@telegram-apps/signals@npm:1.1.2"
+  checksum: 10c0/db2910a808b41a2beaf76ecd17b3a05ca584ec24ff67dea87c34d8f523fc3408d63974ea67c4fa1b8acf27809f3920a9393db7950820bd9744c23ced2bee6b35
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/toolkit@npm:^2.1.3":
+  version: 2.1.3
+  resolution: "@telegram-apps/toolkit@npm:2.1.3"
+  checksum: 10c0/d88bdaba87b1c07aaa8b819749ecd2169ab8efadc0fde11f627910e2048573e6910359102dc620a873d57d1bf5fa3a3a752616cdebd45a52c9bcab31a58a7da6
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/transformers@npm:^2.2.6":
+  version: 2.2.6
+  resolution: "@telegram-apps/transformers@npm:2.2.6"
+  dependencies:
+    "@telegram-apps/toolkit": "npm:^2.1.3"
+    "@telegram-apps/types": "npm:^2.0.3"
+    valibot: "npm:1.0.0-beta.14"
+  checksum: 10c0/474e7a0e5b7ae044fa631ffe5b05613a013f59c7ec4b0e92890a88c7bc13d1015f953e3e05b88548e3614c794623682f96f0fcc1811ca6db4df55437a7d7a040
+  languageName: node
+  linkType: hard
+
+"@telegram-apps/types@npm:^2.0.3":
+  version: 2.0.3
+  resolution: "@telegram-apps/types@npm:2.0.3"
+  checksum: 10c0/54dafe1ca6890c9d4f5ed2f49834c4d0f49d4cf7986fcbcccb14990f795cc2fb18918fce0c1a4a73809150b0c7372df99d6e6ef36aa59b37a09eff0cd4a92cec
+  languageName: node
+  linkType: hard
+
 "@tybys/wasm-util@npm:^0.10.3":
   version: 0.10.3
   resolution: "@tybys/wasm-util@npm:0.10.3"
@@ -765,6 +852,7 @@ __metadata:
   resolution: "astrolingo@workspace:."
   dependencies:
     "@eslint/js": "npm:^10.0.1"
+    "@telegram-apps/sdk-react": "npm:^3.3.9"
     "@types/node": "npm:^24.13.2"
     "@types/react": "npm:^19.2.17"
     "@types/react-dom": "npm:^19.2.3"
@@ -773,6 +861,7 @@ __metadata:
     eslint-plugin-react-hooks: "npm:^7.1.1"
     eslint-plugin-react-refresh: "npm:^0.5.3"
     globals: "npm:^17.7.0"
+    phaser: "npm:^4.2.1"
     react: "npm:^19.2.7"
     react-dom: "npm:^19.2.7"
     typescript: "npm:~6.0.2"
@@ -794,6 +883,15 @@ __metadata:
   bin:
     baseline-browser-mapping: dist/cli.cjs
   checksum: 10c0/2bf9057cfd2e47a1c2f00f624168e2d648e21c58f5c12229ff0b6f648d4f00c1e8a235715f6fa62cba9ab754eb366b3c85d8b12332f4700697f899b3aec2cb88
+  languageName: node
+  linkType: hard
+
+"better-promises@npm:^0.4.1":
+  version: 0.4.1
+  resolution: "better-promises@npm:0.4.1"
+  dependencies:
+    error-kid: "npm:^0.0.7"
+  checksum: 10c0/12f263e3de056ee51e6f4a464eeab76f8990cfb0b0f220cc3b2f19e707776a0ae18251bf0641ee195b66debb59ec5197cf3e771b45be82d5979819958f08a3ab
   languageName: node
   linkType: hard
 
@@ -897,6 +995,13 @@ __metadata:
   version: 2.2.1
   resolution: "env-paths@npm:2.2.1"
   checksum: 10c0/285325677bf00e30845e330eec32894f5105529db97496ee3f598478e50f008c5352a41a30e5e72ec9de8a542b5a570b85699cd63bd2bc646dbcb9f311d83bc4
+  languageName: node
+  linkType: hard
+
+"error-kid@npm:^0.0.7":
+  version: 0.0.7
+  resolution: "error-kid@npm:0.0.7"
+  checksum: 10c0/d2866db2ac0d118e2a24915f72ceb0d0ea13b0e565ade392d7789505a1f2d85331c97e064efc588e8b5004dcfcfb7c9c0ae6570a5ec69f8a6755242c24d91df7
   languageName: node
   linkType: hard
 
@@ -1049,6 +1154,13 @@ __metadata:
   version: 2.0.3
   resolution: "esutils@npm:2.0.3"
   checksum: 10c0/9a2fe69a41bfdade834ba7c42de4723c97ec776e40656919c62cbd13607c45e127a003f05f724a1ea55e5029a4cf2de444b13009f2af71271e42d93a637137c7
+  languageName: node
+  linkType: hard
+
+"eventemitter3@npm:^5.0.4":
+  version: 5.0.4
+  resolution: "eventemitter3@npm:5.0.4"
+  checksum: 10c0/575b8cac8d709e1473da46f8f15ef311b57ff7609445a7c71af5cd42598583eee6f098fa7a593e30f27e94b8865642baa0689e8fa97c016f742abdb3b1bf6d9a
   languageName: node
   linkType: hard
 
@@ -1472,6 +1584,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"mitt@npm:^3.0.1":
+  version: 3.0.1
+  resolution: "mitt@npm:3.0.1"
+  checksum: 10c0/3ab4fdecf3be8c5255536faa07064d05caa3dd332bd318ff02e04621f7b3069ca1de9106cfe8e7ced675abfc2bec2ce4c4ef321c4a1bb1fb29df8ae090741913
+  languageName: node
+  linkType: hard
+
 "ms@npm:^2.1.3":
   version: 2.1.3
   resolution: "ms@npm:2.1.3"
@@ -1576,6 +1695,15 @@ __metadata:
   version: 3.1.1
   resolution: "path-key@npm:3.1.1"
   checksum: 10c0/748c43efd5a569c039d7a00a03b58eecd1d75f3999f5a28303d75f521288df4823bc057d8784eb72358b2895a05f29a070bc9f1f17d28226cc4e62494cc58c4c
+  languageName: node
+  linkType: hard
+
+"phaser@npm:^4.2.1":
+  version: 4.2.1
+  resolution: "phaser@npm:4.2.1"
+  dependencies:
+    eventemitter3: "npm:^5.0.4"
+  checksum: 10c0/3fa1b0600d7287b64af2ebc9d5874b3fdd82d2036c911feacf9b8e589e8375c91326f7a23e5fc5555250c68778ad822e27c0e82a2716099b07279b90b65e59d0
   languageName: node
   linkType: hard
 
@@ -1866,6 +1994,30 @@ __metadata:
   dependencies:
     punycode: "npm:^2.1.0"
   checksum: 10c0/4ef57b45aa820d7ac6496e9208559986c665e49447cb072744c13b66925a362d96dd5a46c4530a6b8e203e5db5fe849369444440cb22ecfc26c679359e5dfa3c
+  languageName: node
+  linkType: hard
+
+"valibot@npm:1.0.0":
+  version: 1.0.0
+  resolution: "valibot@npm:1.0.0"
+  peerDependencies:
+    typescript: ">=5"
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+  checksum: 10c0/fd80529ce5445e2340b0a2c3d88a61a86180b652eb6bc24da7d0da476b214d8a04f7621ee355f627a1a2dc2b29f39d179effb60e8067b7cf58e300d77dae8f51
+  languageName: node
+  linkType: hard
+
+"valibot@npm:1.0.0-beta.14":
+  version: 1.0.0-beta.14
+  resolution: "valibot@npm:1.0.0-beta.14"
+  peerDependencies:
+    typescript: ">=5"
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+  checksum: 10c0/04e7c6f188fca78aabe043b28e08934786cdcb905e9aec8a3efcd6bcf2ce8e14162aa4cf172a5f058b807ab51a55d0f594848a346c4bfba20fa61f412cdcd768
   languageName: node
   linkType: hard
 
