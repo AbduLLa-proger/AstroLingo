@@ -18,6 +18,7 @@ import {
 import { GameEvents } from "./game/GameEvents";
 import { BASE_SCORE, getComboMultiplier } from "./game/config/scoring";
 import { createShuffledWordIndexes } from "./game/utils/wordOrder";
+import { playWrongAnswerSound, unlockGameAudio } from "./game/audio/gameAudio";
 
 import "./App.css";
 
@@ -69,6 +70,8 @@ export const App = () => {
     const normalizedCorrectAnswer = currentWord.translation.toLowerCase();
 
     if (normalizedTranslation !== normalizedCorrectAnswer) {
+      playWrongAnswerSound();
+
       setCombo(0);
       setAnswerState("wrong");
 

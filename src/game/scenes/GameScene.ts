@@ -3,6 +3,19 @@ import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
 import { getAsteroidDuration } from "../config/difficulty";
 import { WORDS } from "../../data/words";
 import { GameEvents, type GameEventMap } from "../GameEvents";
+import {
+  playDamageSound,
+  playExplosionSound,
+  playLaserSound,
+  playWaveCompleteSound,
+} from "../audio/gameAudio";
+
+const ASTEROID_TEXTURES = [
+  "asteroid-01",
+  "asteroid-02",
+  "asteroid-03",
+  "asteroid-04",
+] as const;
 
 export class GameScene extends Phaser.Scene {
   private asteroid?: Phaser.GameObjects.Container;
@@ -14,6 +27,11 @@ export class GameScene extends Phaser.Scene {
   private farStars?: Phaser.GameObjects.Container;
   private middleStars?: Phaser.GameObjects.Container;
   private nearStars?: Phaser.GameObjects.Container;
+
+  private asteroidSprite?: Phaser.GameObjects.Image;
+
+  private previousAsteroidTexture: (typeof ASTEROID_TEXTURES)[number] | null =
+    null;
 
   private previousAsteroidX = GAME_WIDTH / 2;
   private currentWave = 1;
@@ -40,6 +58,8 @@ export class GameScene extends Phaser.Scene {
     if (!this.ship) {
       return;
     }
+
+    playDamageSound();
 
     const originalY = this.ship.y;
 
@@ -107,6 +127,18 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(240, 0.009);
   }
 
+  private getRandomAsteroidTexture() {
+    const availableTextures = ASTEROID_TEXTURES.filter(
+      (texture) => texture !== this.previousAsteroidTexture,
+    );
+
+    const texture = Phaser.Math.RND.pick(availableTextures);
+
+    this.previousAsteroidTexture = texture;
+
+    return texture;
+  }
+
   private getRandomAsteroidX() {
     const padding = 105;
     const minimumDifference = 55;
@@ -134,6 +166,8 @@ export class GameScene extends Phaser.Scene {
     nextWave: number,
     onComplete: () => void,
   ) {
+    playWaveCompleteSound();
+
     const container = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20);
 
     container.setDepth(100);
@@ -421,6 +455,16 @@ export class GameScene extends Phaser.Scene {
     this.startStarParallax();
   }
 
+  private setRandomAsteroidSize() {
+    if (!this.asteroidSprite) {
+      return;
+    }
+
+    const size = Phaser.Math.Between(150, 175);
+
+    this.asteroidSprite.setDisplaySize(size, size);
+  }
+
   private resetAsteroid(
     word: string,
     wave: number,
@@ -433,6 +477,12 @@ export class GameScene extends Phaser.Scene {
     this.asteroidTween?.stop();
 
     this.currentWave = wave;
+
+    const nextAsteroidTexture = this.getRandomAsteroidTexture();
+
+    this.asteroidSprite?.setTexture(nextAsteroidTexture);
+
+    this.setRandomAsteroidSize();
 
     this.asteroid.setPosition(this.getRandomAsteroidX(), 145);
 
@@ -479,6 +529,12 @@ export class GameScene extends Phaser.Scene {
     this.load.image("player-ship", "/assets/game/ships/player-ship.png");
 
     this.load.image("asteroid-01", "/assets/game/asteroids/asteroid-01.png");
+
+    this.load.image("asteroid-02", "/assets/game/asteroids/asteroid-02.png");
+
+    this.load.image("asteroid-03", "/assets/game/asteroids/asteroid-03.png");
+
+    this.load.image("asteroid-04", "/assets/game/asteroids/asteroid-04.png");
 
     this.load.image(
       "space-background",
@@ -535,11 +591,13 @@ export class GameScene extends Phaser.Scene {
   private createAsteroid() {
     const asteroid = this.add.container(this.getRandomAsteroidX(), 145);
 
-    // const outerGlow = this.add.circle(0, 0, 86, 0x157dff, 0.035);
+    const asteroidTexture = this.getRandomAsteroidTexture();
 
-    // outerGlow.setBlendMode(Phaser.BlendModes.ADD);
+    const asteroidSprite = this.add.image(0, 0, asteroidTexture);
 
-    const asteroidSprite = this.add.image(0, 0, "asteroid-01");
+    asteroidSprite.setDisplaySize(165, 165);
+
+    this.asteroidSprite = asteroidSprite;
 
     asteroidSprite.setDisplaySize(165, 165);
 
@@ -648,6 +706,8 @@ export class GameScene extends Phaser.Scene {
     endX: number,
     endY: number,
   ) {
+    playLaserSound();
+
     const distance = Phaser.Math.Distance.Between(startX, startY, endX, endY);
 
     const angle = Phaser.Math.Angle.Between(startX, startY, endX, endY);
@@ -943,6 +1003,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createExplosion(x: number, y: number) {
+    playExplosionSound();
+
     for (let index = 0; index < 14; index += 1) {
       const particle = this.add.circle(
         x,
