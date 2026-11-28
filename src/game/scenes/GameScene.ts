@@ -1,24 +1,207 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
+import { getAsteroidDuration } from "../config/difficulty";
 import { WORDS } from "../../data/words";
-import { GameEvents } from "../GameEvents";
+import { GameEvents, type GameEventMap } from "../GameEvents";
 
 export class GameScene extends Phaser.Scene {
   private asteroid?: Phaser.GameObjects.Container;
-  private ship?: Phaser.GameObjects.Triangle;
+  private ship?: Phaser.GameObjects.Container;
   private asteroidLabel?: Phaser.GameObjects.Text;
   private asteroidTween?: Phaser.Tweens.Tween;
+  private asteroidLabelBackground?: Phaser.GameObjects.Rectangle;
+
+  private farStars?: Phaser.GameObjects.Container;
+  private middleStars?: Phaser.GameObjects.Container;
+  private nearStars?: Phaser.GameObjects.Container;
+
+  private previousAsteroidX = GAME_WIDTH / 2;
+  private currentWave = 1;
+  private isStartCountdownActive = false;
 
   private readonly handleCorrectAnswerEvent = ({
     nextWord,
-  }: {
-    nextWord: string;
-  }) => {
-    this.handleCorrectAnswer(nextWord);
+    wave,
+    earnedScore,
+    comboMultiplier,
+  }: GameEventMap["correct-answer"]) => {
+    this.handleCorrectAnswer(nextWord, wave, earnedScore, comboMultiplier);
   };
 
+  private readonly handlePauseGameEvent = () => {
+    this.tweens.pauseAll();
+  };
+
+  private readonly handleResumeGameEvent = () => {
+    this.tweens.resumeAll();
+  };
+
+  private createShipDamageEffect() {
+    if (!this.ship) {
+      return;
+    }
+
+    const originalY = this.ship.y;
+
+    const screenFlash = this.add
+      .rectangle(
+        GAME_WIDTH / 2,
+        GAME_HEIGHT / 2,
+        GAME_WIDTH,
+        GAME_HEIGHT,
+        0xff2448,
+        0.18,
+      )
+      .setDepth(150);
+
+    screenFlash.setBlendMode(Phaser.BlendModes.ADD);
+
+    this.tweens.add({
+      targets: screenFlash,
+      alpha: 0,
+      duration: 280,
+      ease: "Quad.Out",
+
+      onComplete: () => {
+        screenFlash.destroy();
+      },
+    });
+
+    this.tweens.add({
+      targets: this.ship,
+
+      alpha: 0.25,
+
+      duration: 70,
+
+      yoyo: true,
+      repeat: 3,
+
+      ease: "Linear",
+
+      onComplete: () => {
+        this.ship?.setAlpha(1);
+      },
+    });
+
+    this.tweens.add({
+      targets: this.ship,
+
+      y: originalY + 8,
+
+      duration: 80,
+
+      yoyo: true,
+
+      repeat: 1,
+
+      ease: "Quad.Out",
+
+      onComplete: () => {
+        if (this.ship) {
+          this.ship.y = originalY;
+        }
+      },
+    });
+
+    this.cameras.main.shake(240, 0.009);
+  }
+
+  private getRandomAsteroidX() {
+    const padding = 105;
+    const minimumDifference = 55;
+
+    let nextX = Phaser.Math.Between(padding, GAME_WIDTH - padding);
+
+    let attempts = 0;
+
+    while (
+      Math.abs(nextX - this.previousAsteroidX) < minimumDifference &&
+      attempts < 10
+    ) {
+      nextX = Phaser.Math.Between(padding, GAME_WIDTH - padding);
+
+      attempts += 1;
+    }
+
+    this.previousAsteroidX = nextX;
+
+    return nextX;
+  }
+
+  private showWaveTransition(
+    previousWave: number,
+    nextWave: number,
+    onComplete: () => void,
+  ) {
+    const container = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20);
+
+    container.setDepth(100);
+    container.setAlpha(0);
+    container.setScale(0.92);
+
+    const panel = this.add.graphics();
+
+    panel.fillStyle(0x050a1c, 0.9);
+
+    panel.fillRoundedRect(-150, -80, 300, 160, 18);
+
+    panel.lineStyle(1, 0x348cff, 0.45);
+
+    panel.strokeRoundedRect(-150, -80, 300, 160, 18);
+
+    const completeText = this.add
+      .text(0, -46, `WAVE ${previousWave} COMPLETE`, {
+        fontFamily: "Arial",
+        fontSize: "13px",
+        fontStyle: "bold",
+        color: "#73caff",
+      })
+      .setOrigin(0.5);
+
+    const waveText = this.add
+      .text(0, -5, `WAVE ${nextWave}`, {
+        fontFamily: "Arial",
+        fontSize: "32px",
+        fontStyle: "bold",
+        color: "#ffffff",
+      })
+      .setOrigin(0.5);
+
+    const speedText = this.add
+      .text(0, 39, "SPEED INCREASED", {
+        fontFamily: "Arial",
+        fontSize: "12px",
+        fontStyle: "bold",
+        color: "#55e5ff",
+      })
+      .setOrigin(0.5);
+
+    container.add([panel, completeText, waveText, speedText]);
+
+    this.tweens.add({
+      targets: container,
+
+      alpha: 1,
+      scaleX: 1,
+      scaleY: 1,
+
+      duration: 220,
+      ease: "Back.Out",
+
+      yoyo: true,
+      hold: 750,
+
+      onComplete: () => {
+        container.destroy();
+
+        onComplete();
+      },
+    });
+  }
+
   private startAsteroidMovement() {
-    if (!this.asteroid) {
+    if (!this.asteroid || this.isStartCountdownActive) {
       return;
     }
 
@@ -27,7 +210,7 @@ export class GameScene extends Phaser.Scene {
     this.asteroidTween = this.tweens.add({
       targets: this.asteroid,
       y: GAME_HEIGHT - 155,
-      duration: 8000,
+      duration: getAsteroidDuration(this.currentWave),
       ease: "Linear",
 
       onComplete: () => {
@@ -37,9 +220,9 @@ export class GameScene extends Phaser.Scene {
 
         this.asteroid.setAlpha(0);
 
-        this.createExplosion(this.ship.x, this.ship.y - 20);
+        this.createExplosion(this.ship.x, this.ship.y - 25);
 
-        this.cameras.main.shake(180, 0.006);
+        this.createShipDamageEffect();
 
         GameEvents.emit("asteroid-hit", undefined);
       },
@@ -50,56 +233,297 @@ export class GameScene extends Phaser.Scene {
     this.asteroidTween?.stop();
   };
 
-  private readonly handleRestartGameEvent = ({ word }: { word: string }) => {
-    this.resetAsteroid(word);
+  private readonly handleRestartGameEvent = ({
+    word,
+    wave,
+  }: GameEventMap["restart-game"]) => {
+    this.isStartCountdownActive = true;
+
+    this.resetAsteroid(word, wave, false);
+
+    this.showStartCountdown(() => {
+      this.isStartCountdownActive = false;
+      this.startAsteroidMovement();
+
+      GameEvents.emit("countdown-complete", undefined);
+    });
   };
 
-  private resetAsteroid(word: string) {
+  private showStartCountdown(onComplete: () => void) {
+    const container = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+
+    container.setDepth(100);
+
+    const background = this.add.rectangle(
+      0,
+      0,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      0x020617,
+      0.42,
+    );
+
+    const text = this.add
+      .text(0, 0, "3", {
+        fontFamily: "Arial",
+        fontSize: "72px",
+        fontStyle: "bold",
+        color: "#ffffff",
+        stroke: "#168cff",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+
+    container.add([background, text]);
+
+    const values = ["3", "2", "1", "GO!"];
+
+    let currentIndex = 0;
+
+    const showNextValue = () => {
+      const value = values[currentIndex];
+
+      text.setText(value);
+
+      text.setAlpha(0);
+      text.setScale(0.6);
+
+      text.setStyle({
+        color: value === "GO!" ? "#55e5ff" : "#ffffff",
+      });
+
+      this.tweens.add({
+        targets: text,
+
+        alpha: 1,
+        scaleX: 1.12,
+        scaleY: 1.12,
+
+        duration: 180,
+
+        ease: "Back.Out",
+
+        yoyo: true,
+        hold: 280,
+
+        onComplete: () => {
+          currentIndex += 1;
+
+          if (currentIndex >= values.length) {
+            container.destroy();
+
+            onComplete();
+
+            return;
+          }
+
+          showNextValue();
+        },
+      });
+    };
+
+    showNextValue();
+  }
+
+  private createStarLayer({
+    count,
+    minRadius,
+    maxRadius,
+    alphaMin,
+    alphaMax,
+    colors,
+  }: {
+    count: number;
+    minRadius: number;
+    maxRadius: number;
+    alphaMin: number;
+    alphaMax: number;
+    colors: number[];
+  }) {
+    const container = this.add.container();
+
+    for (let index = 0; index < count; index += 1) {
+      const star = this.add.circle(
+        Phaser.Math.Between(8, GAME_WIDTH - 8),
+        Phaser.Math.Between(0, GAME_HEIGHT),
+        Phaser.Math.FloatBetween(minRadius, maxRadius),
+        Phaser.Math.RND.pick(colors),
+        Phaser.Math.FloatBetween(alphaMin, alphaMax),
+      );
+
+      container.add(star);
+    }
+
+    return container;
+  }
+
+  private startStarParallax() {
+    if (!this.farStars || !this.middleStars || !this.nearStars) {
+      return;
+    }
+
+    this.tweens.add({
+      targets: this.farStars,
+      y: 18,
+      duration: 18000,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.InOut",
+    });
+
+    this.tweens.add({
+      targets: this.middleStars,
+      y: 32,
+      duration: 13000,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.InOut",
+    });
+
+    this.tweens.add({
+      targets: this.nearStars,
+      y: 48,
+      duration: 9000,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.InOut",
+    });
+  }
+
+  private createStars() {
+    this.farStars = this.createStarLayer({
+      count: 55,
+      minRadius: 0.35,
+      maxRadius: 0.75,
+      alphaMin: 0.15,
+      alphaMax: 0.4,
+      colors: [0xffffff, 0x7487b8],
+    });
+
+    this.middleStars = this.createStarLayer({
+      count: 35,
+      minRadius: 0.6,
+      maxRadius: 1.1,
+      alphaMin: 0.3,
+      alphaMax: 0.7,
+      colors: [0xffffff, 0x70b8ff, 0x866cff],
+    });
+
+    this.nearStars = this.createStarLayer({
+      count: 16,
+      minRadius: 1,
+      maxRadius: 1.7,
+      alphaMin: 0.6,
+      alphaMax: 1,
+      colors: [0xffffff, 0x8edcff, 0xa484ff],
+    });
+
+    this.startStarParallax();
+  }
+
+  private resetAsteroid(
+    word: string,
+    wave: number,
+    shouldStartMovement = true,
+  ) {
     if (!this.asteroid) {
       return;
     }
 
     this.asteroidTween?.stop();
 
-    this.asteroidLabel?.setText(word);
+    this.currentWave = wave;
 
-    this.asteroid.setPosition(GAME_WIDTH / 2, 145);
+    this.asteroid.setPosition(this.getRandomAsteroidX(), 145);
+
     this.asteroid.setScale(1);
     this.asteroid.setAlpha(1);
 
-    this.startAsteroidMovement();
+    this.asteroidLabel?.setText(word);
+
+    if (this.asteroidLabel && this.asteroidLabelBackground) {
+      const labelWidth = Math.max(110, this.asteroidLabel.width + 28);
+
+      this.asteroidLabelBackground.setDisplaySize(labelWidth, 40);
+    }
+
+    if (shouldStartMovement) {
+      this.startAsteroidMovement();
+    }
   }
 
-  private readonly handleShowNextWordEvent = ({ word }: { word: string }) => {
-    this.resetAsteroid(word);
+  private createSpaceBackground() {
+    const background = this.add.image(
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2,
+      "space-background",
+    );
+
+    background.setDisplaySize(GAME_WIDTH, GAME_HEIGHT);
+
+    background.setDepth(-10);
+  }
+
+  private readonly handleShowNextWordEvent = ({
+    word,
+    wave,
+  }: GameEventMap["show-next-word"]) => {
+    this.resetAsteroid(word, wave);
   };
 
   constructor() {
     super("GameScene");
   }
 
+  preload() {
+    this.load.image("player-ship", "/assets/game/ships/player-ship.png");
+
+    this.load.image("asteroid-01", "/assets/game/asteroids/asteroid-01.png");
+
+    this.load.image(
+      "space-background",
+      "/assets/game/backgrounds/space-background.png",
+    );
+  }
+
   create() {
+    this.isStartCountdownActive = true;
+
+    this.createSpaceBackground();
     this.createStars();
     this.createAsteroid();
     this.createShip();
+    this.showStartCountdown(() => {
+      this.isStartCountdownActive = false;
+
+      this.startAsteroidMovement();
+
+      GameEvents.emit("countdown-complete", undefined);
+    });
 
     GameEvents.clear("correct-answer");
     GameEvents.clear("show-next-word");
-
     GameEvents.clear("game-over");
     GameEvents.clear("restart-game");
+    GameEvents.clear("pause-game");
+    GameEvents.clear("resume-game");
 
     GameEvents.on("game-over", this.handleGameOverEvent);
     GameEvents.on("restart-game", this.handleRestartGameEvent);
-
     GameEvents.on("correct-answer", this.handleCorrectAnswerEvent);
     GameEvents.on("show-next-word", this.handleShowNextWordEvent);
+    GameEvents.on("pause-game", this.handlePauseGameEvent);
+
+    GameEvents.on("resume-game", this.handleResumeGameEvent);
 
     const cleanup = () => {
       GameEvents.off("correct-answer", this.handleCorrectAnswerEvent);
       GameEvents.off("show-next-word", this.handleShowNextWordEvent);
       GameEvents.off("game-over", this.handleGameOverEvent);
       GameEvents.off("restart-game", this.handleRestartGameEvent);
+      GameEvents.off("pause-game", this.handlePauseGameEvent);
+
+      GameEvents.off("resume-game", this.handleResumeGameEvent);
     };
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
@@ -108,156 +532,413 @@ export class GameScene extends Phaser.Scene {
     this.startAsteroidMovement();
   }
 
-  private createStars() {
-    const graphics = this.add.graphics();
-
-    for (let index = 0; index < 80; index += 1) {
-      const x = Phaser.Math.Between(12, GAME_WIDTH - 12);
-      const y = Phaser.Math.Between(12, GAME_HEIGHT - 12);
-      const radius = Phaser.Math.FloatBetween(0.6, 1.5);
-
-      graphics.fillStyle(
-        Phaser.Math.RND.pick([0xffffff, 0x7ba6ff, 0x9e7cff]),
-        Phaser.Math.FloatBetween(0.45, 1),
-      );
-
-      graphics.fillCircle(x, y, radius);
-    }
-  }
-
   private createAsteroid() {
-    const asteroid = this.add.container(GAME_WIDTH / 2, 145);
+    const asteroid = this.add.container(this.getRandomAsteroidX(), 145);
 
-    const body = this.add.circle(0, 0, 68, 0x3a3842);
-    body.setStrokeStyle(2, 0x7d7785);
+    // const outerGlow = this.add.circle(0, 0, 86, 0x157dff, 0.035);
 
-    const craterOne = this.add.circle(-22, -20, 11, 0x65616b);
-    const craterTwo = this.add.circle(24, 16, 14, 0x25242c);
-    const craterThree = this.add.circle(-10, 26, 8, 0x2b2a32);
+    // outerGlow.setBlendMode(Phaser.BlendModes.ADD);
 
-    const labelBackground = this.add
-      .rectangle(0, 0, 108, 40, 0x090b14, 0.82)
-      .setStrokeStyle(1, 0x2a3142);
+    const asteroidSprite = this.add.image(0, 0, "asteroid-01");
+
+    asteroidSprite.setDisplaySize(165, 165);
 
     const label = this.add
       .text(0, 0, WORDS[0].source, {
         fontFamily: "Arial",
-        fontSize: "22px",
+        fontSize: "21px",
         fontStyle: "bold",
         color: "#ffffff",
       })
       .setOrigin(0.5);
 
-    asteroid.add([
-      body,
-      craterOne,
-      craterTwo,
-      craterThree,
-      labelBackground,
-      label,
-    ]);
+    const labelWidth = Math.max(110, label.width + 28);
+
+    const labelBackground = this.add
+      .rectangle(0, 0, labelWidth, 40, 0x070a14, 0.9)
+      .setStrokeStyle(1, 0x357cc5, 0.65);
+
+    asteroid.add([asteroidSprite, labelBackground, label]);
+
+    this.tweens.add({
+      targets: asteroidSprite,
+      angle: 360,
+      duration: 24000,
+      repeat: -1,
+      ease: "Linear",
+    });
 
     this.asteroid = asteroid;
     this.asteroidLabel = label;
+    this.asteroidLabelBackground = labelBackground;
   }
 
   private createShip() {
-    const outerGlow = this.add.circle(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT - 48,
-      48,
-      0x3aa9ff,
-      0.08,
-    );
+    const ship = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT - 76);
 
-    outerGlow.setScale(1.7, 0.45);
+    const outerGlow = this.add.ellipse(0, 30, 112, 30, 0x2a8cff, 0.1);
 
-    const glow = this.add.circle(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT - 48,
-      34,
-      0x3aa9ff,
-      0.22,
-    );
+    const innerGlow = this.add.ellipse(0, 28, 72, 20, 0x48c7ff, 0.18);
 
-    glow.setScale(1.5, 0.55);
+    const shipSprite = this.add.image(0, 0, "player-ship");
 
-    const ship = this.add.triangle(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT - 76,
-      0,
-      70,
-      34,
-      0,
-      68,
-      70,
-      0x74d4ff,
-    );
+    shipSprite.setDisplaySize(112, 112);
 
-    ship.setStrokeStyle(2, 0xc8f2ff);
-    ship.setScale(0.8);
+    ship.add([outerGlow, innerGlow, shipSprite]);
+
+    this.tweens.add({
+      targets: ship,
+      y: ship.y - 3,
+      duration: 1100,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.InOut",
+    });
 
     this.ship = ship;
   }
 
-  private handleCorrectAnswer(nextWord: string) {
+  private createLaserElectricSparks(
+    startX: number,
+    startY: number,
+    endX: number,
+    endY: number,
+    angle: number,
+  ) {
+    const sparkCount = 8;
+
+    for (let index = 0; index < sparkCount; index += 1) {
+      const progress = Phaser.Math.FloatBetween(0.12, 0.9);
+
+      const baseX = Phaser.Math.Interpolation.Linear([startX, endX], progress);
+
+      const baseY = Phaser.Math.Interpolation.Linear([startY, endY], progress);
+
+      const perpendicularAngle = angle + Math.PI / 2;
+      const offset = Phaser.Math.FloatBetween(-7, 7);
+
+      const sparkX = baseX + Math.cos(perpendicularAngle) * offset;
+
+      const sparkY = baseY + Math.sin(perpendicularAngle) * offset;
+
+      const spark = this.add.circle(
+        sparkX,
+        sparkY,
+        Phaser.Math.FloatBetween(1.2, 2.4),
+        Phaser.Math.RND.pick([0x3dbdff, 0x74ecff, 0xffffff]),
+        Phaser.Math.FloatBetween(0.65, 0.95),
+      );
+
+      this.tweens.add({
+        targets: spark,
+        alpha: 0,
+        scale: 0,
+        duration: Phaser.Math.Between(80, 160),
+        ease: "Quad.Out",
+        onComplete: () => {
+          spark.destroy();
+        },
+      });
+    }
+  }
+
+  private createLaserEffect(
+    startX: number,
+    startY: number,
+    endX: number,
+    endY: number,
+  ) {
+    const distance = Phaser.Math.Distance.Between(startX, startY, endX, endY);
+
+    const angle = Phaser.Math.Angle.Between(startX, startY, endX, endY);
+
+    const rotation = angle + Math.PI / 2;
+
+    const outerGlow = this.add
+      .rectangle(startX, startY, 42, distance, 0x0057ff, 0.14)
+      .setOrigin(0.5, 1)
+      .setRotation(rotation)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const blueGlow = this.add
+      .rectangle(startX, startY, 28, distance, 0x007dff, 0.24)
+      .setOrigin(0.5, 1)
+      .setRotation(rotation)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const cyanGlow = this.add
+      .rectangle(startX, startY, 16, distance, 0x00bfff, 0.5)
+      .setOrigin(0.5, 1)
+      .setRotation(rotation)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const beam = this.add
+      .rectangle(startX, startY, 9, distance, 0x18dfff, 0.95)
+      .setOrigin(0.5, 1)
+      .setRotation(rotation)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const core = this.add
+      .rectangle(startX, startY, 4, distance, 0xc8faff, 1)
+      .setOrigin(0.5, 1)
+      .setRotation(rotation)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const laserObjects = [outerGlow, blueGlow, cyanGlow, beam, core];
+
+    this.createLaserElectricSparks(startX, startY, endX, endY, angle);
+
+    this.createMuzzleFlash(startX, startY);
+    this.createImpactFlash(endX, endY);
+
+    this.time.delayedCall(300, () => {
+      this.tweens.add({
+        targets: laserObjects,
+        alpha: 0,
+        duration: 180,
+        ease: "Quad.Out",
+
+        onComplete: () => {
+          laserObjects.forEach((object) => {
+            object.destroy();
+          });
+        },
+      });
+    });
+  }
+
+  private createMuzzleFlash(x: number, y: number) {
+    const outerFlash = this.add
+      .circle(x, y, 24, 0x006dff, 0.3)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const middleFlash = this.add
+      .circle(x, y, 14, 0x00bfff, 0.65)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const innerFlash = this.add
+      .circle(x, y, 6, 0xd8fbff, 1)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    this.tweens.add({
+      targets: outerFlash,
+      scale: 1.8,
+      alpha: 0,
+      duration: 300,
+      onComplete: () => {
+        outerFlash.destroy();
+      },
+    });
+
+    this.tweens.add({
+      targets: middleFlash,
+      scale: 1.5,
+      alpha: 0,
+      duration: 220,
+      onComplete: () => {
+        middleFlash.destroy();
+      },
+    });
+
+    this.tweens.add({
+      targets: innerFlash,
+      scale: 1.3,
+      alpha: 0,
+      duration: 180,
+      onComplete: () => {
+        innerFlash.destroy();
+      },
+    });
+  }
+
+  private createImpactFlash(x: number, y: number) {
+    const outerFlash = this.add
+      .circle(x, y, 30, 0x006dff, 0.3)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const middleFlash = this.add
+      .circle(x, y, 17, 0x00c8ff, 0.7)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const innerFlash = this.add
+      .circle(x, y, 7, 0xffffff, 1)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    this.tweens.add({
+      targets: [outerFlash, middleFlash, innerFlash],
+      scale: 1.6,
+      alpha: 0,
+      duration: 320,
+      ease: "Quad.Out",
+
+      onComplete: () => {
+        outerFlash.destroy();
+        middleFlash.destroy();
+        innerFlash.destroy();
+      },
+    });
+  }
+
+  private createScorePopup(
+    x: number,
+    y: number,
+    earnedScore: number,
+    comboMultiplier: number,
+  ) {
+    const isAsteroidOnLeft = x < GAME_WIDTH / 2;
+
+    const popupX = Phaser.Math.Clamp(
+      x + (isAsteroidOnLeft ? 85 : -85),
+      55,
+      GAME_WIDTH - 55,
+    );
+
+    const popupY = Phaser.Math.Clamp(y + 15, 90, GAME_HEIGHT - 170);
+
+    const container = this.add.container(popupX, popupY);
+
+    container.setDepth(200);
+    container.setScale(0.7);
+    container.setAlpha(0);
+
+    const scoreText = this.add
+      .text(0, 0, `+${earnedScore}`, {
+        fontFamily: "Arial",
+        fontSize: "24px",
+        fontStyle: "bold",
+        color: "#ffffff",
+
+        stroke: "#087dff",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+
+    container.add(scoreText);
+
+    if (comboMultiplier > 1) {
+      const comboText = this.add
+        .text(0, 28, `COMBO x${comboMultiplier}`, {
+          fontFamily: "Arial",
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: "#54e5ff",
+
+          stroke: "#06152a",
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5);
+
+      container.add(comboText);
+    }
+
+    this.tweens.add({
+      targets: container,
+
+      alpha: 1,
+      scaleX: 1.08,
+      scaleY: 1.08,
+
+      duration: 170,
+      ease: "Back.Out",
+
+      onComplete: () => {
+        this.tweens.add({
+          targets: container,
+
+          y: popupY - 35,
+          alpha: 0,
+          scaleX: 0.95,
+          scaleY: 0.95,
+
+          delay: 250,
+          duration: 500,
+
+          ease: "Quad.Out",
+
+          onComplete: () => {
+            container.destroy();
+          },
+        });
+      },
+    });
+  }
+
+  private handleCorrectAnswer(
+    nextWord: string,
+    nextWave: number,
+    earnedScore: number,
+    comboMultiplier: number,
+  ) {
     if (!this.ship || !this.asteroid) {
       return;
     }
 
+    const previousWave = this.currentWave;
+
+    const isWaveTransition = nextWave > previousWave;
+
     this.asteroidTween?.stop();
 
-    const laserStartY = this.ship.y - 25;
-    const laserEndY = this.asteroid.y + 55;
-    const laserHeight = laserStartY - laserEndY;
+    const laserStartX = this.ship.x;
 
-    const laserGlow = this.add.rectangle(
-      this.ship.x,
-      laserStartY,
-      10,
-      laserHeight,
-      0x48ff82,
-      0.18,
+    const laserStartY = this.ship.y - 52;
+
+    const laserEndX = this.asteroid.x;
+
+    const laserEndY = this.asteroid.y + 58;
+
+    this.createLaserEffect(laserStartX, laserStartY, laserEndX, laserEndY);
+
+    this.createScorePopup(
+      this.asteroid.x,
+      this.asteroid.y + 95,
+      earnedScore,
+      comboMultiplier,
     );
 
-    laserGlow.setOrigin(0.5, 1);
+    this.time.delayedCall(180, () => {
+      if (!this.asteroid) {
+        return;
+      }
 
-    const laser = this.add.rectangle(
-      this.ship.x,
-      laserStartY,
-      3,
-      laserHeight,
-      0x8affaa,
-    );
+      this.createExplosion(this.asteroid.x, this.asteroid.y);
 
-    laser.setOrigin(0.5, 1);
-
-    this.tweens.add({
-      targets: [laser, laserGlow],
-      alpha: 0,
-      duration: 250,
-      onComplete: () => {
-        laser.destroy();
-        laserGlow.destroy();
-      },
+      this.cameras.main.shake(90, 0.0025);
     });
 
-    this.createExplosion(this.asteroid.x, this.asteroid.y);
+    this.time.delayedCall(280, () => {
+      if (!this.asteroid) {
+        return;
+      }
 
-    this.tweens.add({
-      targets: this.asteroid,
-      scaleX: 1.25,
-      scaleY: 1.25,
-      alpha: 0,
-      duration: 280,
-      ease: "Power2",
-      onComplete: () => {
-        this.time.delayedCall(400, () => {
-          this.resetAsteroid(nextWord);
+      this.tweens.add({
+        targets: this.asteroid,
 
-          GameEvents.emit("shot-complete", undefined);
-        });
-      },
+        scaleX: 1.25,
+        scaleY: 1.25,
+        alpha: 0,
+
+        duration: 350,
+        ease: "Power2",
+
+        onComplete: () => {
+          if (isWaveTransition) {
+            this.showWaveTransition(previousWave, nextWave, () => {
+              this.resetAsteroid(nextWord, nextWave);
+
+              GameEvents.emit("shot-complete", undefined);
+            });
+
+            return;
+          }
+
+          this.time.delayedCall(250, () => {
+            this.resetAsteroid(nextWord, nextWave);
+
+            GameEvents.emit("shot-complete", undefined);
+          });
+        },
+      });
     });
   }
 

@@ -1,10 +1,3 @@
-export interface GameEventMap {
-  "correct-answer": {
-    nextWord: string;
-  };
-  "shot-complete": undefined;
-}
-
 type GameEvent = keyof GameEventMap;
 
 type GameEventListener<TEvent extends GameEvent> = (
@@ -13,26 +6,36 @@ type GameEventListener<TEvent extends GameEvent> = (
 
 type UnknownListener = (payload: unknown) => void;
 
+const listeners = new Map<GameEvent, Set<UnknownListener>>();
+
 export interface GameEventMap {
   "correct-answer": {
     nextWord: string;
+    wave: number;
+    earnedScore: number;
+    comboMultiplier: number;
   };
-  "shot-complete": undefined;
 
+  "shot-complete": undefined;
   "asteroid-hit": undefined;
 
   "show-next-word": {
     word: string;
+    wave: number;
   };
 
   "game-over": undefined;
 
   "restart-game": {
     word: string;
+    wave: number;
   };
-}
 
-const listeners = new Map<GameEvent, Set<UnknownListener>>();
+  "pause-game": undefined;
+  "resume-game": undefined;
+
+  "countdown-complete": undefined;
+}
 
 export const GameEvents = {
   on<TEvent extends GameEvent>(
