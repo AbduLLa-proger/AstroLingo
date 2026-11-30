@@ -1,18 +1,22 @@
-#root {
-  min-height: 100vh;
-}
-
 .game {
+  position: relative;
   width: min(100%, 480px);
-  min-height: 100vh;
+  height: var(--game-viewport-height, 100vh);
   margin: 0 auto;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  container: game / size;
   background:
     radial-gradient(circle at 20% 20%, #37226f 0, transparent 25%),
     radial-gradient(circle at 80% 40%, #162c6c 0, transparent 24%),
     linear-gradient(180deg, #090b20 0%, #040712 100%);
   overflow: hidden;
+}
+
+@supports (height: 100dvh) {
+  .game {
+    height: var(--game-viewport-height, 100dvh);
+  }
 }
 
 .game__hud {
@@ -338,10 +342,26 @@
   letter-spacing: 0.08em;
 }
 
+.translation__word {
+  display: none;
+}
+
 .translation__controls {
   display: grid;
   grid-template-columns: 1fr 96px;
   gap: 10px;
+}
+
+.translation__feedback {
+  min-height: 1.35em;
+  margin: 8px 0 0;
+  color: #b4bdd8;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.translation__feedback strong {
+  color: #7bd4ff;
 }
 
 .translation__input,
@@ -407,16 +427,13 @@
   text-transform: uppercase;
 }
 
-.game {
-  position: relative;
-}
-
 .game-over {
   position: absolute;
   inset: 0;
   z-index: 20;
 
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
 
   padding: 24px;
@@ -427,6 +444,8 @@
 
 .game-over__panel {
   width: min(100%, 340px);
+  max-height: 100%;
+  overflow-y: auto;
   padding: 32px 24px;
 
   border: 1px solid rgba(123, 212, 255, 0.18);
@@ -439,6 +458,26 @@
   );
 
   text-align: center;
+}
+
+.game-over__panel--results {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.game-over__content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.game-over__content:focus-visible {
+  outline-offset: -2px;
+}
+
+.game-over__actions {
+  flex-shrink: 0;
 }
 
 .game-over__label {
@@ -481,6 +520,57 @@
   font-size: 32px;
 }
 
+.game-over__review {
+  margin-bottom: 24px;
+  text-align: left;
+}
+
+.game-over__review h2 {
+  margin: 0 0 8px;
+  color: #b4bdd8;
+  font-size: 13px;
+}
+
+.game-over__review ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-over__review li {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 4%);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.game-over__review strong {
+  color: #7bd4ff;
+}
+
+.game-over__difficulty {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #b4bdd8;
+  font-size: 13px;
+  text-align: left;
+}
+
+.game-over__difficulty select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #39486d;
+  border-radius: 8px;
+  background: #151b33;
+  color: #fff;
+  font: inherit;
+}
+
 .game-over__button {
   width: 100%;
   min-height: 52px;
@@ -494,4 +584,79 @@
 
   font-weight: 900;
   text-transform: uppercase;
+}
+
+.game-over__button--practice {
+  margin-top: 8px;
+  border: 1px solid #39486d;
+  background: #151b33;
+  color: #b9dfff;
+  font-size: 13px;
+}
+
+@container game (max-width: 360px) or (max-height: 640px) {
+  .game-over {
+    padding: 12px;
+  }
+
+  .game-over__panel {
+    padding: 16px;
+  }
+
+  .game-over__title {
+    font-size: 28px;
+  }
+
+  .game-over__title,
+  .game-over__score,
+  .game-over__stats,
+  .game-over__review {
+    margin-bottom: 12px;
+  }
+
+  .game-over__score,
+  .game-over__stats div {
+    padding: 8px;
+  }
+
+  .game-over__button,
+  .game-over__difficulty select {
+    min-height: 44px;
+  }
+}
+
+@container game (max-height: 520px) {
+  .game__hud {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .translation {
+    padding: 8px 12px;
+  }
+
+  .translation__label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .translation__word {
+    display: inline;
+    color: #fff;
+    font-size: 16px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .translation__input,
+  .translation__button {
+    min-height: 44px;
+  }
+
+  .translation__feedback {
+    margin-top: 4px;
+  }
 }

@@ -1,34 +1,84 @@
-let audioContext: AudioContext | null = null;
-
-const getAudioContext = () => {
-  if (!audioContext) {
-    audioContext = new AudioContext();
-  }
-
-  return audioContext;
+type AudioWindow = Window & {
+  AudioContext?: typeof AudioContext;
+  webkitAudioContext?: typeof AudioContext;
 };
 
-const runWithAudio = (callback: (context: AudioContext) => void) => {
-  const context = getAudioContext();
+let audioContext: AudioContext | null = null;
+let output: GainNode | null = null;
+let isAudioPaused = false;
 
-  if (context.state === "suspended") {
-    void context
-      .resume()
-      .then(() => {
-        callback(context);
-      })
-      .catch(() => {
-        // Browser may block audio until user interaction.
-      });
+export const stopGameSounds = () => {
+  const previousOutput = output;
+  output = null;
 
+  try {
+    previousOutput?.disconnect();
+  } catch {
+    // Audio errors must not interrupt the game.
+  }
+};
+
+export const setGameAudioPaused = (paused: boolean) => {
+  isAudioPaused = paused;
+
+  if (paused) {
+    stopGameSounds();
+  }
+};
+
+export const unlockGameAudio = async () => {
+  try {
+    if (audioContext?.state === "running") {
+      return;
+    }
+
+    if (audioContext?.state === "closed") {
+      audioContext = null;
+    }
+
+    const { AudioContext, webkitAudioContext } = window as AudioWindow;
+    const AudioContextConstructor = AudioContext ?? webkitAudioContext;
+
+    if (!AudioContextConstructor && !audioContext) {
+      return;
+    }
+
+    stopGameSounds();
+
+    if (!audioContext && AudioContextConstructor) {
+      audioContext = new AudioContextConstructor();
+    }
+
+    // Call resume synchronously from the gesture, including after interruptions.
+    await audioContext?.resume();
+  } catch {
+    // The next user gesture can retry a blocked or failed unlock.
+  }
+};
+
+const runWithAudio = (
+  callback: (context: AudioContext, destination: GainNode) => void,
+) => {
+  if (isAudioPaused || audioContext?.state !== "running") {
     return;
   }
 
-  callback(context);
+  try {
+    if (!output) {
+      const gain = audioContext.createGain();
+      gain.connect(audioContext.destination);
+      output = gain;
+    }
+
+    callback(audioContext, output);
+  } catch {
+    // Effects are optional, even if creating or starting a node fails.
+  }
 };
 
 const createGain = (
   context: AudioContext,
+  destination: GainNode,
   volume: number,
   duration: number,
 ) => {
@@ -40,26 +90,18 @@ const createGain = (
 
   gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
-  gain.connect(context.destination);
+  gain.connect(destination);
 
   return gain;
 };
 
-export const unlockGameAudio = async () => {
-  const context = getAudioContext();
-
-  if (context.state === "suspended") {
-    await context.resume();
-  }
-};
-
 export const playLaserSound = () => {
-  runWithAudio((context) => {
+  runWithAudio((context, destination) => {
     const now = context.currentTime;
 
     const oscillator = context.createOscillator();
 
-    const gain = createGain(context, 0.12, 0.22);
+    const gain = createGain(context, destination, 0.12, 0.22);
 
     oscillator.type = "sawtooth";
 
@@ -75,7 +117,7 @@ export const playLaserSound = () => {
 };
 
 export const playExplosionSound = () => {
-  runWithAudio((context) => {
+  runWithAudio((context, destination) => {
     const duration = 0.35;
     const now = context.currentTime;
 
@@ -93,7 +135,7 @@ export const playExplosionSound = () => {
 
     const source = context.createBufferSource();
 
-    const gain = createGain(context, 0.18, duration);
+    const gain = createGain(context, destination, 0.18, duration);
 
     const filter = context.createBiquadFilter();
 
@@ -109,12 +151,12 @@ export const playExplosionSound = () => {
 };
 
 export const playDamageSound = () => {
-  runWithAudio((context) => {
+  runWithAudio((context, destination) => {
     const now = context.currentTime;
 
     const oscillator = context.createOscillator();
 
-    const gain = createGain(context, 0.16, 0.3);
+    const gain = createGain(context, destination, 0.16, 0.3);
 
     oscillator.type = "square";
 
@@ -130,7 +172,7 @@ export const playDamageSound = () => {
 };
 
 export const playWrongAnswerSound = () => {
-  runWithAudio((context) => {
+  runWithAudio((context, destination) => {
     const now = context.currentTime;
 
     const frequencies = [220, 165];
@@ -151,7 +193,7 @@ export const playWrongAnswerSound = () => {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.1);
 
       oscillator.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(destination);
 
       oscillator.start(start);
       oscillator.stop(start + 0.1);
@@ -160,7 +202,7 @@ export const playWrongAnswerSound = () => {
 };
 
 export const playWaveCompleteSound = () => {
-  runWithAudio((context) => {
+  runWithAudio((context, destination) => {
     const now = context.currentTime;
 
     const frequencies = [440, 554, 659];
@@ -181,7 +223,7 @@ export const playWaveCompleteSound = () => {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
 
       oscillator.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(destination);
 
       oscillator.start(start);
       oscillator.stop(start + 0.25);

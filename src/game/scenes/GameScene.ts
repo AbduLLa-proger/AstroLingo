@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
-import { getAsteroidDuration } from "../config/difficulty";
+import { getAsteroidDuration, type Difficulty } from "../config/difficulty";
 import { WORDS } from "../../data/words";
 import { GameEvents, type GameEventMap } from "../GameEvents";
 import {
@@ -17,12 +17,14 @@ const ASTEROID_TEXTURES = [
   "asteroid-04",
 ] as const;
 
+const ASTEROID_EDGE_PADDING = 105;
+
 export class GameScene extends Phaser.Scene {
   private asteroid?: Phaser.GameObjects.Container;
   private ship?: Phaser.GameObjects.Container;
   private asteroidLabel?: Phaser.GameObjects.Text;
   private asteroidTween?: Phaser.Tweens.Tween;
-  private asteroidLabelBackground?: Phaser.GameObjects.Rectangle;
+  private asteroidLabelBackground?: Phaser.GameObjects.Graphics;
 
   private farStars?: Phaser.GameObjects.Container;
   private middleStars?: Phaser.GameObjects.Container;
@@ -35,7 +37,9 @@ export class GameScene extends Phaser.Scene {
 
   private previousAsteroidX = GAME_WIDTH / 2;
   private currentWave = 1;
+  private difficulty: Difficulty;
   private isStartCountdownActive = false;
+  private pauseStartedAt: number | null = null;
 
   private readonly handleCorrectAnswerEvent = ({
     nextWord,
@@ -46,12 +50,19 @@ export class GameScene extends Phaser.Scene {
     this.handleCorrectAnswer(nextWord, wave, earnedScore, comboMultiplier);
   };
 
-  private readonly handlePauseGameEvent = () => {
-    this.tweens.pauseAll();
-  };
+  private readonly handlePauseChanged = (paused: boolean) => {
+    if (paused && this.pauseStartedAt === null) {
+      this.pauseStartedAt = Date.now();
+      this.sys.pause();
+    } else if (!paused && this.pauseStartedAt !== null) {
+      const pausedDuration = Date.now() - this.pauseStartedAt;
+      this.pauseStartedAt = null;
 
-  private readonly handleResumeGameEvent = () => {
-    this.tweens.resumeAll();
+      // The tween manager measures wall time separately from the scene clock.
+      this.tweens.startTime += pausedDuration;
+      this.tweens.prevTime += pausedDuration;
+      this.sys.resume();
+    }
   };
 
   private createShipDamageEffect() {
@@ -140,7 +151,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getRandomAsteroidX() {
-    const padding = 105;
+    const padding = ASTEROID_EDGE_PADDING;
     const minimumDifference = 55;
 
     let nextX = Phaser.Math.Between(padding, GAME_WIDTH - padding);
@@ -244,7 +255,7 @@ export class GameScene extends Phaser.Scene {
     this.asteroidTween = this.tweens.add({
       targets: this.asteroid,
       y: GAME_HEIGHT - 155,
-      duration: getAsteroidDuration(this.currentWave),
+      duration: getAsteroidDuration(this.currentWave, this.difficulty),
       ease: "Linear",
 
       onComplete: () => {
@@ -267,20 +278,8 @@ export class GameScene extends Phaser.Scene {
     this.asteroidTween?.stop();
   };
 
-  private readonly handleRestartGameEvent = ({
-    word,
-    wave,
-  }: GameEventMap["restart-game"]) => {
-    this.isStartCountdownActive = true;
-
-    this.resetAsteroid(word, wave, false);
-
-    this.showStartCountdown(() => {
-      this.isStartCountdownActive = false;
-      this.startAsteroidMovement();
-
-      GameEvents.emit("countdown-complete", undefined);
-    });
+  private readonly handleRestartGameEvent = (data: GameEventMap["restart-game"]) => {
+    this.scene.restart(data);
   };
 
   private showStartCountdown(onComplete: () => void) {
@@ -465,11 +464,7 @@ export class GameScene extends Phaser.Scene {
     this.asteroidSprite.setDisplaySize(size, size);
   }
 
-  private resetAsteroid(
-    word: string,
-    wave: number,
-    shouldStartMovement = true,
-  ) {
+  private resetAsteroid(word: string, wave: number) {
     if (!this.asteroid) {
       return;
     }
@@ -489,17 +484,9 @@ export class GameScene extends Phaser.Scene {
     this.asteroid.setScale(1);
     this.asteroid.setAlpha(1);
 
-    this.asteroidLabel?.setText(word);
+    this.setAsteroidWord(word);
 
-    if (this.asteroidLabel && this.asteroidLabelBackground) {
-      const labelWidth = Math.max(110, this.asteroidLabel.width + 28);
-
-      this.asteroidLabelBackground.setDisplaySize(labelWidth, 40);
-    }
-
-    if (shouldStartMovement) {
-      this.startAsteroidMovement();
-    }
+    this.startAsteroidMovement();
   }
 
   private createSpaceBackground() {
@@ -521,12 +508,13 @@ export class GameScene extends Phaser.Scene {
     this.resetAsteroid(word, wave);
   };
 
-  constructor() {
+  constructor(difficulty: Difficulty = "normal") {
     super("GameScene");
+    this.difficulty = difficulty;
   }
 
   preload() {
-    this.load.image("player-ship", "/assets/game/ships/player-ship.png");
+    this.load.image("player-ship", "/assets/game/ships/player-ship-v2.png");
 
     this.load.image("asteroid-01", "/assets/game/asteroids/asteroid-01.png");
 
@@ -542,12 +530,23 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  create() {
+  create({
+    word,
+    wave = 1,
+    difficulty = this.difficulty,
+  }: Partial<GameEventMap["restart-game"]> = {}) {
     this.isStartCountdownActive = true;
+    this.pauseStartedAt = null;
+    this.asteroidTween = undefined;
+    this.currentWave = wave;
+    this.difficulty = difficulty;
 
     this.createSpaceBackground();
     this.createStars();
-    this.createAsteroid();
+    this.createAsteroid(word);
+    if (word !== undefined) {
+      this.setRandomAsteroidSize();
+    }
     this.createShip();
     this.showStartCountdown(() => {
       this.isStartCountdownActive = false;
@@ -557,38 +556,56 @@ export class GameScene extends Phaser.Scene {
       GameEvents.emit("countdown-complete", undefined);
     });
 
-    GameEvents.clear("correct-answer");
-    GameEvents.clear("show-next-word");
-    GameEvents.clear("game-over");
-    GameEvents.clear("restart-game");
-    GameEvents.clear("pause-game");
-    GameEvents.clear("resume-game");
-
     GameEvents.on("game-over", this.handleGameOverEvent);
     GameEvents.on("restart-game", this.handleRestartGameEvent);
     GameEvents.on("correct-answer", this.handleCorrectAnswerEvent);
     GameEvents.on("show-next-word", this.handleShowNextWordEvent);
-    GameEvents.on("pause-game", this.handlePauseGameEvent);
+    GameEvents.on("pause-changed", this.handlePauseChanged);
 
-    GameEvents.on("resume-game", this.handleResumeGameEvent);
+    this.events.once(Phaser.Scenes.Events.CREATE, () => {
+      this.handlePauseChanged(GameEvents.isPaused);
+    });
 
     const cleanup = () => {
       GameEvents.off("correct-answer", this.handleCorrectAnswerEvent);
       GameEvents.off("show-next-word", this.handleShowNextWordEvent);
       GameEvents.off("game-over", this.handleGameOverEvent);
       GameEvents.off("restart-game", this.handleRestartGameEvent);
-      GameEvents.off("pause-game", this.handlePauseGameEvent);
-
-      GameEvents.off("resume-game", this.handleResumeGameEvent);
+      GameEvents.off("pause-changed", this.handlePauseChanged);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
     };
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
-
-    this.startAsteroidMovement();
   }
 
-  private createAsteroid() {
+  private setAsteroidWord(word: string) {
+    const label = this.asteroidLabel;
+    const background = this.asteroidLabelBackground;
+    if (!label || !background) {
+      return;
+    }
+
+    const horizontalPadding = 12;
+    const maxWidth = (ASTEROID_EDGE_PADDING - 8) * 2;
+
+    label.setText(word);
+    label.setScale(Math.min(1, (maxWidth - horizontalPadding * 2) / label.width));
+
+    const width = Math.ceil(label.displayWidth) + horizontalPadding * 2;
+    const height = Math.max(32, Math.ceil(label.displayHeight) + 8);
+    const radius = 8;
+
+    background
+      .clear()
+      .fillStyle(0x081122, 0.88)
+      .fillRoundedRect(-width / 2, -height / 2, width, height, radius)
+      .lineStyle(1, 0x9fd3f7, 0.56)
+      .strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
+  }
+
+  private createAsteroid(word = WORDS[0].source) {
     const asteroid = this.add.container(this.getRandomAsteroidX(), 145);
 
     const asteroidTexture = this.getRandomAsteroidTexture();
@@ -599,22 +616,17 @@ export class GameScene extends Phaser.Scene {
 
     this.asteroidSprite = asteroidSprite;
 
-    asteroidSprite.setDisplaySize(165, 165);
-
     const label = this.add
-      .text(0, 0, WORDS[0].source, {
-        fontFamily: "Arial",
-        fontSize: "21px",
+      .text(0, 0, "", {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "23px",
         fontStyle: "bold",
-        color: "#ffffff",
+        color: "#f4f8ff",
+        resolution: 2,
       })
       .setOrigin(0.5);
 
-    const labelWidth = Math.max(110, label.width + 28);
-
-    const labelBackground = this.add
-      .rectangle(0, 0, labelWidth, 40, 0x070a14, 0.9)
-      .setStrokeStyle(1, 0x357cc5, 0.65);
+    const labelBackground = this.add.graphics();
 
     asteroid.add([asteroidSprite, labelBackground, label]);
 
@@ -629,6 +641,7 @@ export class GameScene extends Phaser.Scene {
     this.asteroid = asteroid;
     this.asteroidLabel = label;
     this.asteroidLabelBackground = labelBackground;
+    this.setAsteroidWord(word);
   }
 
   private createShip() {
@@ -640,7 +653,7 @@ export class GameScene extends Phaser.Scene {
 
     const shipSprite = this.add.image(0, 0, "player-ship");
 
-    shipSprite.setDisplaySize(112, 112);
+    shipSprite.setScale(112 / shipSprite.width);
 
     ship.add([outerGlow, innerGlow, shipSprite]);
 
@@ -924,7 +937,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleCorrectAnswer(
-    nextWord: string,
+    nextWord: string | null,
     nextWave: number,
     earnedScore: number,
     comboMultiplier: number,
@@ -941,7 +954,7 @@ export class GameScene extends Phaser.Scene {
 
     const laserStartX = this.ship.x;
 
-    const laserStartY = this.ship.y - 52;
+    const laserStartY = this.ship.y - 44;
 
     const laserEndX = this.asteroid.x;
 
@@ -982,11 +995,17 @@ export class GameScene extends Phaser.Scene {
         ease: "Power2",
 
         onComplete: () => {
+          if (nextWord === null) {
+            playWaveCompleteSound();
+            GameEvents.emit("shot-complete", { missionComplete: true });
+            return;
+          }
+
           if (isWaveTransition) {
             this.showWaveTransition(previousWave, nextWave, () => {
               this.resetAsteroid(nextWord, nextWave);
 
-              GameEvents.emit("shot-complete", undefined);
+              GameEvents.emit("shot-complete", { missionComplete: false });
             });
 
             return;
@@ -995,7 +1014,7 @@ export class GameScene extends Phaser.Scene {
           this.time.delayedCall(250, () => {
             this.resetAsteroid(nextWord, nextWave);
 
-            GameEvents.emit("shot-complete", undefined);
+            GameEvents.emit("shot-complete", { missionComplete: false });
           });
         },
       });

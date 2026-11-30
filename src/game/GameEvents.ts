@@ -1,3 +1,5 @@
+import type { Difficulty } from "./config/difficulty";
+
 type GameEvent = keyof GameEventMap;
 
 type GameEventListener<TEvent extends GameEvent> = (
@@ -7,16 +9,17 @@ type GameEventListener<TEvent extends GameEvent> = (
 type UnknownListener = (payload: unknown) => void;
 
 const listeners = new Map<GameEvent, Set<UnknownListener>>();
+let paused = false;
 
 export interface GameEventMap {
   "correct-answer": {
-    nextWord: string;
+    nextWord: string | null;
     wave: number;
     earnedScore: number;
     comboMultiplier: number;
   };
 
-  "shot-complete": undefined;
+  "shot-complete": { missionComplete: boolean };
   "asteroid-hit": undefined;
 
   "show-next-word": {
@@ -29,15 +32,28 @@ export interface GameEventMap {
   "restart-game": {
     word: string;
     wave: number;
+    difficulty: Difficulty;
   };
 
-  "pause-game": undefined;
-  "resume-game": undefined;
+  "pause-changed": boolean;
 
   "countdown-complete": undefined;
 }
 
 export const GameEvents = {
+  get isPaused() {
+    return paused;
+  },
+
+  setPaused(nextPaused: boolean) {
+    if (paused === nextPaused) {
+      return;
+    }
+
+    paused = nextPaused;
+    GameEvents.emit("pause-changed", paused);
+  },
+
   on<TEvent extends GameEvent>(
     event: TEvent,
     listener: GameEventListener<TEvent>,
@@ -59,9 +75,5 @@ export const GameEvents = {
     listeners.get(event)?.forEach((listener) => {
       listener(payload);
     });
-  },
-
-  clear(event: GameEvent) {
-    listeners.get(event)?.clear();
   },
 };

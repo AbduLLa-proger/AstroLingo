@@ -1,22 +1,22 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import Phaser from "phaser";
 import { gameConfig } from "./config/gameConfig";
+import type { Difficulty } from "./config/difficulty";
+import { GameScene } from "./scenes/GameScene";
 
-export const PhaserGame = () => {
-  const gameRef = useRef<Phaser.Game | null>(null);
+export const PhaserGame = ({ difficulty }: { difficulty: Difficulty }) => {
+  const [initialDifficulty] = useState(difficulty);
 
   useEffect(() => {
-    if (gameRef.current) {
-      return;
-    }
-
-    gameRef.current = new Phaser.Game(gameConfig);
+    const game = new Phaser.Game({
+      ...gameConfig,
+      scene: [new GameScene(initialDifficulty)],
+    });
 
     return () => {
-      gameRef.current?.destroy(true);
-      gameRef.current = null;
+      game.destroy(true);
     };
-  }, []);
+  }, [initialDifficulty]);
 
   return <div id="phaser-game" />;
 };
