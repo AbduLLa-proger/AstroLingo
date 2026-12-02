@@ -1,75 +1,59 @@
-# React + TypeScript + Vite
+# AstroLingo
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+AstroLingo is a browser arcade game for practicing Russian-to-English vocabulary. Translate the word on an incoming asteroid to fire your ship's laser. Correct answers build scoring combos, while asteroids that reach the ship cost a life.
 
-Currently, two official plugins are available:
+## Game modes
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Mode | Objective |
+| --- | --- |
+| **Mission** | Clear the configured set of waves to win. The current configuration has three waves with three correct answers per wave. |
+| **Endless** | Keep playing until you lose your last life. Waves continue beyond the Mission limit, and asteroid speed increases up to a cap. |
 
-## React Compiler
+Choose a mode, a vocabulary topic, and a difficulty before starting. Type the English translation and press **Enter** or select **Fire**. After the run, review any missed words and use **Practice missed words** to bring them to the front of a new run.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Current features
 
-## Expanding the ESLint configuration
+- **Vocabulary.** The dictionary has 242 prompts across 11 topics, including Kitchen, Fruits, Animals, Travel, School, and Daily Actions. Each prompt has a one-word answer. Selected prompts accept natural alternatives. Topics and **All words** use shuffled queues.
+- **Difficulty and scores.** Easy, Normal, and Hard change how much time you have to translate. Runs start with three lives, combo multipliers reach ×4, and the browser stores separate records for each mode and difficulty.
+- **Game feedback.** The HUD shows score, lives, and wave progress. Countdown and wave transitions frame the action. Missed words appear after collisions and in the victory or defeat summary.
+- **Controls and presentation.** The game supports pause and resume, automatic pause when switching tabs, and a compact layout when the visible viewport shrinks. Phaser renders asteroid variants, a parallax star field, a gradient laser, and asteroid explosions. The Web Audio API synthesizes sound effects.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Getting started
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+Use Node.js 24 and Yarn 4.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+yarn install
+yarn dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+The development server runs at [http://localhost:3100](http://localhost:3100) by default. Vite serves the browser app and its local assets.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Command | Purpose |
+| --- | --- |
+| `yarn typecheck` | Check TypeScript without building a bundle |
+| `yarn lint` | Run ESLint |
+| `yarn build` | Check TypeScript and create the production bundle in `dist/` |
+| `yarn preview` | Serve the production bundle locally after a build |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Technology and architecture
 
-```
+AstroLingo uses React and TypeScript for the interface, Phaser for the game scene, and Vite for development and builds. Yarn manages dependencies, ESLint checks the code, and the Web Audio API handles procedural sound.
+
+| Area | Responsibility |
+| --- | --- |
+| [React app](src/App.tsx) | Owns the menu, run settings, translation input and validation, word queue, score, lives, wave state, and results. Stores personal bests in browser storage. |
+| [Phaser host](src/game/PhaserGame.tsx) | Lazily mounts the game, loads fonts before scene creation, and destroys the game on unmount. |
+| [Phaser scene](src/game/scenes/GameScene.ts) | Owns world coordinates, asteroid movement and impacts, scene timing, and visual effects for the ship, laser, and background. |
+| [Game events](src/game/GameEvents.ts) | Defines typed messages for accepted answers, completed shots, asteroid hits, pause, and restart. |
+| [Dictionary](src/data/words.ts) and [game rules](src/game/config) | Hold themed prompts, accepted translations, and the rules for difficulty, scoring, and wave progression. |
+
+React validates the answer and sends an event to Phaser. Phaser resolves the shot and reports when the next prompt can appear. This keeps frame-by-frame movement inside the scene.
+
+## Roadmap
+
+The next milestones are vocabulary progress by topic, a React prompt panel, and a separate Gameplay selection for Classic and Survival. Mission and Endless will remain the game objectives. Later work includes a Telegram Mini App, Daily Challenge, and community features. See the [project roadmap](ROADMAP.md) for status and sequencing.
+
+### Telegram Mini App
+
+The current game runs as a standalone web app. The planned Telegram integration will add WebView lifecycle handling, safe-area and keyboard support, and Telegram account integration for features that need it. The browser version will remain playable independently.
