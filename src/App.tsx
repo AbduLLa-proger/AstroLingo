@@ -3,24 +3,41 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent,
 } from "react";
 
-import { WORDS, type TranslationWord } from "./data/words";
+import { StartMenu } from "./components/StartMenu";
+import { useGamePlatform } from "./platform/useGamePlatform";
+import {
+  ENGLISH_LEVELS,
+  getWordIndexes,
+  isCorrectTranslation,
+  WORD_SECTIONS,
+  WORDS,
+  type EnglishLevelFilter,
+  type WordSection,
+} from "./data/words";
+import { createMissedWordHistory } from "./data/missedWordHistory";
+import { getTopicProgress, readLearnedWordIds, saveLearnedWord } from "./data/wordProgress";
 import {
   DIFFICULTIES,
+  GAME_MODES,
   getWaveByCorrectAnswers,
   getWaveProgress,
+  isMissionComplete,
   MAX_WAVE,
-  MISSION_WORD_COUNT,
   WORDS_PER_WAVE,
   type Difficulty,
+  type GameMode,
 } from "./game/config/difficulty";
-import { GameEvents, type GameEventMap } from "./game/GameEvents";
+import { GameEvents, type GameEventMap, type RunConfig } from "./game/GameEvents";
+import { GAMEPLAY_MODES, getBestScoreKey, HINT_RECHARGE_SECONDS, STARTING_LIVES, type GameplayMode } from "./game/config/gameplay";
 import { BASE_SCORE, getComboMultiplier } from "./game/config/scoring";
-import { createShuffledWordIndexes } from "./game/utils/wordOrder";
+import { createRunWordIndexes, createShuffledWordIndexes } from "./game/utils/wordOrder";
 import {
   playWrongAnswerSound,
   setGameAudioPaused,
@@ -31,21 +48,57 @@ import {
 import "./App.css";
 
 type AnswerState = "idle" | "correct" | "wrong";
+type RunPhase = "countdown" | "playing" | "resolving" | "victory" | "defeat";
 
-const BEST_SCORE_KEY = "astrolingo.bestScore";
+interface RunState extends RunConfig {
+  hostRunId: number;
+  mode: GameMode;
+  section: WordSection;
+  level: EnglishLevelFilter;
+  hintsEnabled: boolean;
+  hintRechargeSeconds: number;
+  hintVisible: boolean;
+  phase: RunPhase;
+  hasTarget: boolean;
+  wordIndex: number;
+  pendingWordIndex?: number;
+  lives: number;
+  score: number;
+  correctAnswers: number;
+  combo: number;
+  bestCombo: number;
+  missedWordIndex?: number;
+  missedWordIndexes: number[];
+}
+
+type RunSettings = Pick<RunState, "mode" | "gameplay" | "difficulty" | "section" | "level" | "hintsEnabled">;
+
+const isHintAvailable = (run: RunState) =>
+  run.hintsEnabled && run.phase === "playing" && run.hintRechargeSeconds === 0 && !run.hintVisible;
+
 const difficultyOptions = Object.keys(DIFFICULTIES) as Difficulty[];
+const modeOptions = Object.keys(GAME_MODES) as GameMode[];
+const gameplayOptions = Object.keys(GAMEPLAY_MODES) as GameplayMode[];
+const sectionOptions = Object.entries(WORD_SECTIONS);
+const englishLevelOptions = ["all", ...ENGLISH_LEVELS] as const;
 
-const bestScoreKey = (difficulty: Difficulty) =>
-  difficulty === "normal" ? BEST_SCORE_KEY : `${BEST_SCORE_KEY}.${difficulty}`;
-
-const readBestScore = (difficulty: Difficulty) => {
+const readBestScore = (key: string) => {
   try {
-    const storedScore = Number(window.localStorage.getItem(bestScoreKey(difficulty)));
-    return Number.isSafeInteger(storedScore) && storedScore > 0 ? storedScore : 0;
+    const score = Number(window.localStorage.getItem(key));
+    return Number.isSafeInteger(score) && score > 0 ? score : 0;
   } catch {
     return 0;
   }
 };
+
+const readBestScores = () => Object.fromEntries(
+  modeOptions.flatMap((mode) => gameplayOptions.flatMap((gameplay) =>
+    difficultyOptions.map((difficulty) => {
+      const key = getBestScoreKey(mode, gameplay, difficulty);
+      return [key, readBestScore(key)] as const;
+    }),
+  )),
+);
 
 const PhaserGame = lazy(() =>
   import("./game/PhaserGame").then(({ PhaserGame }) => ({
@@ -54,117 +107,66 @@ const PhaserGame = lazy(() =>
 );
 
 export const App = () => {
-  const [difficulty, setDifficulty] = useState<Difficulty | null>(null);
+  const [run, setRun] = useState<RunState | null>(null);
+  const runRef = useRef<RunState | null>(null);
+  const nextRunId = useRef(0);
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>("normal");
+  const [selectedMode, setSelectedMode] = useState<GameMode>("mission");
+  const [selectedGameplay, setSelectedGameplay] = useState<GameplayMode>("classic");
+  const [selectedSection, setSelectedSection] = useState<WordSection>("all");
+  const [selectedLevel, setSelectedLevel] = useState<EnglishLevelFilter>("all");
+  const [hintsEnabled, setHintsEnabled] = useState(false);
   const [translation, setTranslation] = useState("");
-  const [score, setScore] = useState(0);
-  const [bestScores, setBestScores] = useState(() => ({
-    easy: readBestScore("easy"),
-    normal: readBestScore("normal"),
-    hard: readBestScore("hard"),
-  }));
+  const [bestScores, setBestScores] = useState(readBestScores);
+  const [learnedWordIds, setLearnedWordIds] = useState(readLearnedWordIds);
+  const [missedWordHistory] = useState(createMissedWordHistory);
   const [answerState, setAnswerState] = useState<AnswerState>("idle");
-  const [isFiring, setIsFiring] = useState(false);
-  const [currentWordIndex, setCurrentWordIndex] = useState(0);
-  const [lives, setLives] = useState(3);
-  const [outcome, setOutcome] = useState<"victory" | "defeat" | null>(null);
-  const [correctAnswers, setCorrectAnswers] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [bestCombo, setBestCombo] = useState(0);
   const [isPaused, setIsPaused] = useState(() => GameEvents.isPaused);
-  const [isCountdownActive, setIsCountdownActive] = useState(true);
-
   const [lostLifeIndex, setLostLifeIndex] = useState<number | null>(null);
-  const [missedWord, setMissedWord] = useState<TranslationWord | null>(null);
-  const [missedWordIndexes, setMissedWordIndexes] = useState<number[]>([]);
-
   const translationInputRef = useRef<HTMLInputElement>(null);
-
   const wordQueueRef = useRef<number[]>([]);
 
-  const pendingWordIndexRef = useRef<number | null>(null);
-
+  const difficulty = run?.difficulty;
+  const mode = run?.mode ?? "mission";
+  const gameplay = run?.gameplay ?? "classic";
+  const score = run?.score ?? 0;
+  const lives = run?.lives ?? STARTING_LIVES;
+  const correctAnswers = run?.correctAnswers ?? 0;
+  const bestCombo = run?.bestCombo ?? 0;
+  const currentWordIndex = run?.wordIndex ?? 0;
   const currentWord = WORDS[currentWordIndex];
-  const isGameOver = outcome !== null;
+  const missedWord = run?.missedWordIndex === undefined ? undefined : WORDS[run.missedWordIndex];
+  const missedWordIndexes = run?.missedWordIndexes ?? [];
+  const outcome = run?.phase;
+  const isGameOver = outcome === "victory" || outcome === "defeat";
+  const isFiring = outcome === "resolving";
+  const isCountdownActive = outcome === "countdown";
+  const hasTarget = run?.hasTarget ?? false;
+  const scoreKey = run ? getBestScoreKey(run.mode, run.gameplay, run.difficulty) : undefined;
+  const bestScore = scoreKey ? bestScores[scoreKey] : 0;
+  const wave = getWaveByCorrectAnswers(correctAnswers, mode);
+  const waveProgress = getWaveProgress(correctAnswers, mode);
+  const comboMultiplier = getComboMultiplier(run?.combo ?? 0);
+  const topicProgress = useMemo(
+    () => getTopicProgress(selectedSection, learnedWordIds, selectedLevel),
+    [selectedSection, learnedWordIds, selectedLevel],
+  );
+  const hasWords = topicProgress.total > 0;
 
-  const wave = getWaveByCorrectAnswers(correctAnswers);
-  const comboMultiplier = getComboMultiplier(combo);
+  const publishRun = useCallback((nextRun: RunState | null) => {
+    // Phaser can report multiple impacts in one frame, before React commits.
+    runRef.current = nextRun;
+    setRun(nextRun);
+  }, []);
 
-  const waveProgress = getWaveProgress(correctAnswers);
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!difficulty || isFiring || isGameOver || GameEvents.isPaused || isCountdownActive) {
-      return;
-    }
-
-    const normalizedTranslation = translation.trim().toLowerCase();
-    const normalizedCorrectAnswer = currentWord.translation.toLowerCase();
-
-    if (normalizedTranslation !== normalizedCorrectAnswer) {
-      playWrongAnswerSound();
-
-      setCombo(0);
-      setAnswerState("wrong");
-
-      translationInputRef.current?.focus({ preventScroll: true });
-
-      return;
-    }
-
-    const nextCorrectAnswers = correctAnswers + 1;
-    const nextWordIndex = nextCorrectAnswers >= MISSION_WORD_COUNT
-      ? null
-      : getNextWordIndex(currentWordIndex);
-
-    pendingWordIndexRef.current = nextWordIndex;
-
-    const nextWave = getWaveByCorrectAnswers(nextCorrectAnswers);
-
-    const nextCombo = combo + 1;
-
-    const nextComboMultiplier = getComboMultiplier(nextCombo);
-
-    const earnedScore = BASE_SCORE * nextComboMultiplier;
-    const nextScore = score + earnedScore;
-
-    setCorrectAnswers(nextCorrectAnswers);
-
-    setCombo(nextCombo);
-
-    setBestCombo((currentBestCombo) => Math.max(currentBestCombo, nextCombo));
-
-    setAnswerState("correct");
-    setMissedWord(null);
-    setIsFiring(true);
-
-    setScore(nextScore);
-    setBestScores((currentBestScores) =>
-      nextScore > currentBestScores[difficulty]
-        ? { ...currentBestScores, [difficulty]: nextScore }
-        : currentBestScores,
-    );
-
-    GameEvents.emit("correct-answer", {
-      nextWord: nextWordIndex === null ? null : WORDS[nextWordIndex].source,
-      wave: nextWave,
-      earnedScore,
-      comboMultiplier: nextComboMultiplier,
-    });
-  };
-
-  const getNextWordIndex = useCallback((currentIndex: number): number => {
+  const getNextWordIndex = useCallback((current: RunState) => {
     if (wordQueueRef.current.length === 0) {
       wordQueueRef.current = createShuffledWordIndexes(
-        WORDS.length,
-        currentIndex,
+        getWordIndexes(current.section, current.level),
+        current.wordIndex,
       );
     }
-
-    const nextIndex = wordQueueRef.current.shift();
-
-    return nextIndex ?? currentIndex;
+    return wordQueueRef.current.shift() ?? current.wordIndex;
   }, []);
 
   const setPaused = useCallback((paused: boolean) => {
@@ -173,168 +175,306 @@ export const App = () => {
     setIsPaused(paused);
   }, []);
 
-  const handleRestart = (priorityIndexes: number[] = []) => {
+  const preserveTranslationFocus = (event: PointerEvent<HTMLButtonElement>) => {
+    if (document.activeElement === translationInputRef.current) event.preventDefault();
+  };
+
+  const handleHint = () => {
+    const current = runRef.current;
+    if (!current || GameEvents.isPaused || !isHintAvailable(current)) return;
+
+    publishRun({ ...current, hintRechargeSeconds: HINT_RECHARGE_SECONDS, hintVisible: true });
+    GameEvents.emit("hint-used", { runId: current.runId });
+    translationInputRef.current?.focus({ preventScroll: true });
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const current = runRef.current;
+    if (
+      !current || !run || current.phase !== "playing" || !current.hasTarget || GameEvents.isPaused ||
+      current.runId !== run.runId || current.correctAnswers !== run.correctAnswers ||
+      current.wordIndex !== run.wordIndex || !translation.trim()
+    ) {
+      return;
+    }
+
+    const word = WORDS[current.wordIndex];
+    if (!isCorrectTranslation(word, translation)) {
+      playWrongAnswerSound();
+      publishRun({ ...current, combo: 0 });
+      setAnswerState("wrong");
+      translationInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    const nextCorrectAnswers = current.correctAnswers + 1;
+    const missionComplete = isMissionComplete(nextCorrectAnswers, current.mode);
+    const nextWave = getWaveByCorrectAnswers(nextCorrectAnswers, current.mode);
+    const combo = current.combo + 1;
+    const multiplier = getComboMultiplier(combo);
+    const earnedScore = BASE_SCORE * multiplier;
+    const accepted = GameEvents.requestShot({
+      runId: current.runId,
+      nextWave,
+      missionComplete,
+      earnedScore,
+      comboMultiplier: multiplier,
+    });
+    if (!accepted) return;
+
+    missedWordHistory.record(word.id, "translated");
+    if (!learnedWordIds.has(word.id)) {
+      saveLearnedWord(word.id);
+      setLearnedWordIds((ids) => new Set(ids).add(word.id));
+    }
+
+    const nextWordIndex = missionComplete ? current.wordIndex : getNextWordIndex(current);
+    const classic = current.gameplay === "classic";
+    const blocksPlay = classic || missionComplete ||
+      nextWave > getWaveByCorrectAnswers(current.correctAnswers, current.mode);
+    const nextScore = current.score + earnedScore;
+    publishRun({
+      ...current,
+      phase: blocksPlay ? "resolving" : "playing",
+      hasTarget: accepted.hasTarget,
+      correctAnswers: nextCorrectAnswers,
+      combo,
+      bestCombo: Math.max(current.bestCombo, combo),
+      score: nextScore,
+      wordIndex: classic ? current.wordIndex : nextWordIndex,
+      pendingWordIndex: classic && !missionComplete ? nextWordIndex : undefined,
+      hintVisible: false,
+      missedWordIndex: undefined,
+    });
+
+    if (!classic) setTranslation("");
+    setAnswerState("correct");
+    const key = getBestScoreKey(current.mode, current.gameplay, current.difficulty);
+    setBestScores((records) => nextScore > records[key] ? { ...records, [key]: nextScore } : records);
+  };
+
+  const startRun = (settings: RunSettings, priorityIndexes: number[] = []) => {
+    const { mode, gameplay, difficulty, section, level, hintsEnabled } = settings;
+    const previous = runRef.current;
+
+    const [firstIndex, ...remainingIndexes] = createRunWordIndexes(
+      section,
+      priorityIndexes,
+      missedWordHistory.getCounts(),
+      level,
+    );
+    if (firstIndex === undefined) return;
+
     stopGameSounds();
     void unlockGameAudio();
-
-    const [firstIndex = 0, ...remainingPriorityIndexes] = priorityIndexes;
-    const remainingIndexes = createShuffledWordIndexes(WORDS.length, firstIndex)
-      .filter((index) => !remainingPriorityIndexes.includes(index));
-
-    setDifficulty(selectedDifficulty);
-    setLives(3);
-    setScore(0);
-    setCorrectAnswers(0);
-    setCurrentWordIndex(firstIndex);
-    setCombo(0);
-    setBestCombo(0);
+    setPaused(!canPlay());
+    setSelectedSection(section);
+    setSelectedLevel(level);
     setTranslation("");
     setAnswerState("idle");
-    setIsFiring(false);
-    setOutcome(null);
-    setPaused(false);
-    setIsCountdownActive(true);
     setLostLifeIndex(null);
-    setMissedWord(null);
-    wordQueueRef.current = [...remainingPriorityIndexes, ...remainingIndexes];
-    setMissedWordIndexes([]);
+    wordQueueRef.current = remainingIndexes;
 
-    pendingWordIndexRef.current = null;
+    const config: RunConfig = {
+      runId: ++nextRunId.current,
+      difficulty,
+      gameplay,
+    };
+    publishRun({
+      ...config,
+      hostRunId: previous?.hostRunId ?? config.runId,
+      mode,
+      section,
+      level,
+      hintsEnabled,
+      hintRechargeSeconds: 0,
+      hintVisible: false,
+      phase: "countdown",
+      hasTarget: false,
+      wordIndex: firstIndex,
+      lives: STARTING_LIVES,
+      score: 0,
+      correctAnswers: 0,
+      combo: 0,
+      bestCombo: 0,
+      missedWordIndexes: [],
+    });
+    if (previous) GameEvents.emit("restart-game", config);
+  };
 
-    if (difficulty) {
-      GameEvents.emit("restart-game", {
-        word: WORDS[firstIndex].source,
-        wave: 1,
-        difficulty: selectedDifficulty,
-      });
-    }
+  const handleRestart = (
+    priorityIndexes: number[] = [],
+    nextSection = selectedSection,
+    nextLevel = selectedLevel,
+  ) => {
+    const previous = runRef.current;
+    if (previous && previous.phase !== "victory" && previous.phase !== "defeat") return;
+
+    startRun({
+      mode: selectedMode,
+      difficulty: selectedDifficulty,
+      gameplay: selectedGameplay,
+      section: nextSection,
+      level: nextLevel,
+      hintsEnabled,
+    }, priorityIndexes);
+  };
+
+  const handleRestartFromPause = () => {
+    const current = runRef.current;
+    if (!GameEvents.isPaused || !current || current.phase === "victory" || current.phase === "defeat") return;
+
+    startRun(current);
+  };
+
+  const handleReturnToMenu = () => {
+    const current = runRef.current;
+    if (!current) return;
+
+    publishRun(null);
+    GameEvents.emit("end-run", { runId: current.runId });
+    stopGameSounds();
+    setPaused(false);
+    setTranslation("");
+    wordQueueRef.current = [];
   };
 
   const handleTogglePause = () => {
-    if (!difficulty || isGameOver) {
-      return;
-    }
+    if (!runRef.current || isGameOver) return;
 
     const paused = !GameEvents.isPaused;
-    if (!paused) {
-      void unlockGameAudio();
-    }
-
+    if (!paused && !canPlay()) return;
+    if (!paused) void unlockGameAudio();
     setPaused(paused);
   };
 
-  useEffect(() => {
-    if (difficulty && bestScores[difficulty] > readBestScore(difficulty)) {
-      try {
-        window.localStorage.setItem(bestScoreKey(difficulty), String(bestScores[difficulty]));
-      } catch {
-        // The in-memory record remains available if storage is blocked.
+  const canPlay = useGamePlatform({
+    canGoBack: run !== null,
+    onBack: () => {
+      const current = runRef.current;
+      if (!current) return;
+
+      if (GameEvents.isPaused || current.phase === "victory" || current.phase === "defeat") {
+        handleReturnToMenu();
+      } else {
+        setPaused(true);
       }
+    },
+    onHidden: () => {
+      const current = runRef.current;
+      if (current && current.phase !== "victory" && current.phase !== "defeat") setPaused(true);
+    },
+  });
+
+  useEffect(() => {
+    if (!scoreKey || bestScore <= readBestScore(scoreKey)) return;
+
+    try {
+      window.localStorage.setItem(scoreKey, String(bestScore));
+    } catch {
+      // The in-memory record remains available if storage is blocked.
     }
-  }, [bestScores, difficulty]);
+  }, [bestScore, scoreKey]);
 
   useEffect(() => {
-    const handleShotComplete = ({ missionComplete }: GameEventMap["shot-complete"]) => {
-      const nextWordIndex = pendingWordIndexRef.current;
+    const handleSceneReady = ({ runId }: GameEventMap["scene-ready"]) => {
+      const current = runRef.current;
+      if (current?.phase !== "countdown" || runId < current.hostRunId || runId >= current.runId) return;
 
-      if (missionComplete) {
-        setOutcome("victory");
-      }
-
-      if (nextWordIndex !== null) {
-        setCurrentWordIndex(nextWordIndex);
-      }
-
-      pendingWordIndexRef.current = null;
-
-      setTranslation("");
-      setAnswerState("idle");
-      setIsFiring(false);
-    };
-
-    GameEvents.on("shot-complete", handleShotComplete);
-
-    return () => {
-      GameEvents.off("shot-complete", handleShotComplete);
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleCountdownComplete = () => {
-      setIsCountdownActive(false);
-    };
-
-    GameEvents.on("countdown-complete", handleCountdownComplete);
-
-    return () => {
-      GameEvents.off("countdown-complete", handleCountdownComplete);
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleAsteroidHit = () => {
-      const lostIndex = lives - 1;
-      const word = WORDS[currentWordIndex];
-
-      setLostLifeIndex(lostIndex);
-      setMissedWord(word);
-      setMissedWordIndexes((indexes) => [...indexes, currentWordIndex]);
-
-      setTranslation("");
-      setAnswerState("idle");
-      setIsFiring(false);
-      setCombo(0);
-
-      if (lives <= 1) {
-        setLives(0);
-        setOutcome("defeat");
-
-        GameEvents.emit("game-over", undefined);
-
-        return;
-      }
-
-      const nextWordIndex = getNextWordIndex(currentWordIndex);
-      const nextWord = WORDS[nextWordIndex];
-
-      setLives((currentLives) => currentLives - 1);
-      setCurrentWordIndex(nextWordIndex);
-
-      GameEvents.emit("show-next-word", {
-        word: nextWord.source,
-        wave,
+      // Restart may have been requested before Phaser finished loading.
+      GameEvents.emit("restart-game", {
+        runId: current.runId,
+        difficulty: current.difficulty,
+        gameplay: current.gameplay,
       });
     };
 
-    GameEvents.on("asteroid-hit", handleAsteroidHit);
+    const handleReady = ({ runId, hasTarget }: GameEventMap["turn-ready"]) => {
+      const current = runRef.current;
+      if (current?.runId !== runId || (current.phase !== "countdown" && current.phase !== "resolving")) return;
 
-    return () => {
-      GameEvents.off("asteroid-hit", handleAsteroidHit);
+      publishRun({
+        ...current,
+        phase: "playing",
+        hasTarget,
+        wordIndex: current.pendingWordIndex ?? current.wordIndex,
+        pendingWordIndex: undefined,
+      });
+      setTranslation("");
+      setAnswerState("idle");
     };
-  }, [currentWordIndex, lives, wave, getNextWordIndex]);
 
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) {
-      return;
-    }
-
-    const rootStyle = document.documentElement.style;
-    const syncViewportHeight = () => {
-      if (viewport.scale === 1) {
-        rootStyle.setProperty("--game-viewport-height", `${viewport.height}px`);
-      } else {
-        rootStyle.removeProperty("--game-viewport-height");
+    const handleTarget = ({ runId, hasTarget }: GameEventMap["target-availability"]) => {
+      const current = runRef.current;
+      if (current?.runId === runId && current.phase === "playing" && current.hasTarget !== hasTarget) {
+        publishRun({ ...current, hasTarget });
       }
     };
 
-    syncViewportHeight();
-    viewport.addEventListener("resize", syncViewportHeight);
-    return () => {
-      viewport.removeEventListener("resize", syncViewportHeight);
-      rootStyle.removeProperty("--game-viewport-height");
+    const handleHintRecharge = ({ runId, secondsRemaining }: GameEventMap["hint-recharge"]) => {
+      const current = runRef.current;
+      if (current?.runId !== runId || current.hintRechargeSeconds === 0) return;
+
+      publishRun({ ...current, hintRechargeSeconds: secondsRemaining });
     };
-  }, []);
+
+    const handleVictory = ({ runId }: GameEventMap["mission-complete"]) => {
+      const current = runRef.current;
+      if (current?.runId !== runId || current.phase !== "resolving") return;
+
+      publishRun({ ...current, phase: "victory", hasTarget: false });
+      setTranslation("");
+      setAnswerState("idle");
+    };
+
+    const handleAsteroidHit = ({ runId }: GameEventMap["asteroid-hit"]) => {
+      const current = runRef.current;
+      if (current?.runId !== runId || current.phase !== "playing") return;
+
+      const lives = current.lives - 1;
+      const classic = current.gameplay === "classic";
+      const missed = classic || lives === 0;
+      const missedWordIndexes = missed
+        ? [...current.missedWordIndexes, current.wordIndex]
+        : current.missedWordIndexes;
+      if (missed) missedWordHistory.record(WORDS[current.wordIndex].id, "missed");
+      setLostLifeIndex(lives);
+      publishRun({
+        ...current,
+        lives,
+        combo: 0,
+        phase: lives === 0 ? "defeat" : "playing",
+        hasTarget: lives > 0 && current.hasTarget,
+        wordIndex: classic && lives > 0 ? getNextWordIndex(current) : current.wordIndex,
+        hintVisible: !missed && current.hintVisible,
+        missedWordIndex: classic ? current.wordIndex : undefined,
+        missedWordIndexes,
+      });
+
+      if (missed) {
+        setTranslation("");
+        setAnswerState("idle");
+      }
+      if (lives === 0) GameEvents.emit("end-run", { runId });
+    };
+
+    GameEvents.on("scene-ready", handleSceneReady);
+    GameEvents.on("turn-ready", handleReady);
+    GameEvents.on("target-availability", handleTarget);
+    GameEvents.on("hint-recharge", handleHintRecharge);
+    GameEvents.on("mission-complete", handleVictory);
+    GameEvents.on("asteroid-hit", handleAsteroidHit);
+    return () => {
+      GameEvents.off("scene-ready", handleSceneReady);
+      GameEvents.off("turn-ready", handleReady);
+      GameEvents.off("target-availability", handleTarget);
+      GameEvents.off("hint-recharge", handleHintRecharge);
+      GameEvents.off("mission-complete", handleVictory);
+      GameEvents.off("asteroid-hit", handleAsteroidHit);
+    };
+  }, [getNextWordIndex, missedWordHistory, publishRun]);
 
   useEffect(() => {
     if (isGameOver || isPaused || isCountdownActive) {
@@ -357,21 +497,6 @@ export const App = () => {
   }, [currentWordIndex, isFiring, isGameOver, isPaused, isCountdownActive]);
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.hidden && difficulty && !isGameOver) {
-        setPaused(true);
-      }
-    };
-
-    handleVisibilityChange();
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [difficulty, isGameOver, setPaused]);
-
-  useEffect(() => {
     const handleInteraction = () => {
       void unlockGameAudio();
     };
@@ -388,10 +513,54 @@ export const App = () => {
     };
   }, []);
 
+  const topicPicker = (
+    <div>
+      <label>
+        Topic
+        <select
+          name="topic"
+          aria-describedby="topic-progress"
+          value={selectedSection}
+          onChange={(event) => setSelectedSection(event.target.value as WordSection)}
+        >
+          <option value="all">All words</option>
+          {sectionOptions.map(([id, { label }]) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+      </label>
+      <small className="topic-progress" id="topic-progress" aria-live="polite">
+        {hasWords
+          ? `${topicProgress.learned} of ${topicProgress.total} translated`
+          : "No words for this topic and level."}
+      </small>
+    </div>
+  );
+
+  const englishLevelPicker = (
+    <label>
+      English level
+      <select
+        name="english-level"
+        aria-describedby="topic-progress"
+        value={selectedLevel}
+        onChange={(event) => {
+          const level = englishLevelOptions.find((option) => option === event.target.value);
+          if (level) setSelectedLevel(level);
+        }}
+      >
+        {englishLevelOptions.map((level) => (
+          <option key={level} value={level}>{level === "all" ? "All levels" : level}</option>
+        ))}
+      </select>
+    </label>
+  );
+
   const difficultyPicker = (
-    <label className="game-over__difficulty">
+    <label>
       Difficulty
       <select
+        name="difficulty"
         value={selectedDifficulty}
         onChange={(event) => setSelectedDifficulty(event.target.value as Difficulty)}
       >
@@ -402,18 +571,51 @@ export const App = () => {
     </label>
   );
 
-  if (!difficulty) {
+  const gameplayPicker = (
+    <label>
+      Gameplay
+      <select
+        name="gameplay"
+        value={selectedGameplay}
+        onChange={(event) => setSelectedGameplay(event.target.value as GameplayMode)}
+      >
+        {gameplayOptions.map((option) => (
+          <option key={option} value={option}>{GAMEPLAY_MODES[option]}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const hintPicker = (
+    <label className="hint-option">
+      <input
+        type="checkbox"
+        name="hints"
+        checked={hintsEnabled}
+        onChange={(event) => setHintsEnabled(event.target.checked)}
+      />
+      Enable hints
+    </label>
+  );
+
+  if (!difficulty || !run) {
     return (
       <main className="game">
-        <div className="game-over">
-          <div className="game-over__panel">
-            <h1 className="game-over__title">AstroLingo</h1>
-            {difficultyPicker}
-            <button className="game-over__button" type="button" onClick={() => handleRestart()}>
-              Start
-            </button>
-          </div>
-        </div>
+        <StartMenu
+          gameplay={selectedGameplay}
+          objective={selectedMode}
+          topic={selectedSection}
+          level={selectedLevel}
+          difficulty={selectedDifficulty}
+          progress={topicProgress}
+          bestScores={bestScores}
+          runOptions={<>{difficultyPicker}{hintPicker}</>}
+          onGameplayChange={setSelectedGameplay}
+          onObjectiveChange={setSelectedMode}
+          onTopicChange={setSelectedSection}
+          onLevelChange={setSelectedLevel}
+          onStart={handleRestart}
+        />
       </main>
     );
   }
@@ -435,7 +637,7 @@ export const App = () => {
             <span className="game__hud-label">Lives</span>
 
             <div className="game__hearts">
-              {Array.from({ length: 3 }, (_, index) => {
+              {Array.from({ length: STARTING_LIVES }, (_, index) => {
                 const isActive = index < lives;
 
                 const isLost = index === lostLifeIndex;
@@ -447,7 +649,9 @@ export const App = () => {
                       isLost && isPaused ? { animationPlayState: "paused" } : undefined
                     }
                     onAnimationEnd={
-                      isLost ? () => setLostLifeIndex(null) : undefined
+                      isLost
+                        ? () => setLostLifeIndex((lostIndex) => lostIndex === index ? null : lostIndex)
+                        : undefined
                     }
                     className={[
                       "game__heart",
@@ -482,7 +686,7 @@ export const App = () => {
             <span className="game__hud-label">Wave</span>
 
             <strong>
-              {wave} / {MAX_WAVE}
+              {wave}{mode === "mission" && ` / ${MAX_WAVE}`}
             </strong>
           </div>
 
@@ -505,20 +709,23 @@ export const App = () => {
         <Suspense
           fallback={<div className="game__loading">Loading game...</div>}
         >
-          <PhaserGame difficulty={difficulty} />
+          <PhaserGame runId={run.runId} difficulty={difficulty} gameplay={gameplay} />
         </Suspense>
       </section>
 
       <section className="translation">
-        <label className="translation__label" htmlFor="translation">
-          Translate to English
-          <span className="translation__word" lang="ru">{currentWord.source}</span>
-        </label>
+        <div className="translation__prompt">
+          <label className="translation__label" htmlFor="translation">Translate to English</label>
+          <span className="translation__word" id="translation-prompt" lang="ru" aria-live="polite">
+            {currentWord.source}
+          </span>
+        </div>
 
         <form className="translation__controls" onSubmit={handleSubmit}>
           <input
             ref={translationInputRef}
             id="translation"
+            aria-describedby="translation-prompt"
             className={`translation__input translation__input--${answerState}`}
             value={translation}
             placeholder="Type translation..."
@@ -535,7 +742,7 @@ export const App = () => {
 
               setTranslation(event.target.value);
 
-              if (answerState === "wrong") {
+              if (answerState !== "idle") {
                 setAnswerState("idle");
               }
             }}
@@ -544,15 +751,12 @@ export const App = () => {
           <button
             className="translation__button"
             type="submit"
-            onPointerDown={(event) => {
-              if (document.activeElement === translationInputRef.current) {
-                event.preventDefault();
-              }
-            }}
+            onPointerDown={preserveTranslationFocus}
             disabled={
               isFiring ||
               isGameOver ||
               !translation.trim() ||
+              !hasTarget ||
               isPaused ||
               isCountdownActive
             }
@@ -561,11 +765,30 @@ export const App = () => {
           </button>
         </form>
 
-        <p className="translation__feedback" role="status">
-          {missedWord && !isGameOver && (
-            <>Missed: {missedWord.source} → <strong>{missedWord.translation}</strong></>
+        <div className="translation__status">
+          <p className="translation__feedback" role="status">
+            {missedWord && !isGameOver && (
+              <>Missed: {missedWord.source} → <strong>{missedWord.translation}</strong></>
+            )}
+            {gameplay === "survival" && run.phase === "playing" && !hasTarget && "Waiting for target"}
+            {run.hintVisible && (
+              <span className="translation__clue">
+                Translation <strong>{currentWord.translation}</strong>
+              </span>
+            )}
+          </p>
+          {run.hintsEnabled && !isGameOver && (
+            <button
+              className="translation__hint"
+              type="button"
+              disabled={isPaused || !isHintAvailable(run)}
+              onPointerDown={preserveTranslationFocus}
+              onClick={handleHint}
+            >
+              Hint{run.hintRechargeSeconds > 0 && ` (${run.hintRechargeSeconds}s)`}
+            </button>
           )}
-        </p>
+        </div>
       </section>
 
       {isGameOver && (
@@ -576,7 +799,7 @@ export const App = () => {
               aria-labelledby="mission-result"
               tabIndex={0}
             >
-              {outcome === "defeat" && (
+              {mode === "mission" && outcome === "defeat" && (
                 <span className="game-over__label">Mission failed</span>
               )}
 
@@ -587,7 +810,9 @@ export const App = () => {
               <div className="game-over__score">
                 <span>Your score</span>
                 <strong>{score}</strong>
-                <span>Best score ({DIFFICULTIES[difficulty].label}) {bestScores[difficulty]}</span>
+                <span>
+                  Best score ({GAME_MODES[mode]} · {GAMEPLAY_MODES[gameplay]} · {DIFFICULTIES[difficulty].label}) {bestScore}
+                </span>
               </div>
 
               <div className="game-over__stats">
@@ -600,6 +825,13 @@ export const App = () => {
                   <span>Correct</span>
                   <strong>{correctAnswers}</strong>
                 </div>
+
+                {mode === "endless" && (
+                  <div>
+                    <span>Wave reached</span>
+                    <strong>{wave}</strong>
+                  </div>
+                )}
               </div>
 
               {missedWordIndexes.length > 0 && (
@@ -617,20 +849,50 @@ export const App = () => {
             </section>
 
             <div className="game-over__actions">
-              {difficultyPicker}
-              <button
-                className="game-over__button"
-                type="button"
-                onClick={() => handleRestart()}
-              >
-                {outcome === "victory" ? "Play Again" : "Try Again"}
-              </button>
+              <details className="game-over__settings">
+                <summary>
+                  Change settings
+                  {!hasWords && <span className="game-over__settings-empty"> · No words available</span>}
+                </summary>
+                <div className="game-over__options">
+                  {topicPicker}
+                  {englishLevelPicker}
+                  <label>
+                    Objective
+                    <select
+                      name="mode"
+                      value={selectedMode}
+                      onChange={(event) => setSelectedMode(event.target.value as GameMode)}
+                    >
+                      {modeOptions.map((option) => (
+                        <option key={option} value={option}>{GAME_MODES[option]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {difficultyPicker}
+                  {gameplayPicker}
+                  {hintPicker}
+                </div>
+              </details>
+              <div className="game-over__buttons">
+                <button
+                  className="game-over__button"
+                  type="button"
+                  disabled={!hasWords}
+                  onClick={() => handleRestart()}
+                >
+                  {outcome === "victory" ? "Play Again" : "Try Again"}
+                </button>
+                <button className="game-over__button game-over__button--secondary" type="button" onClick={handleReturnToMenu}>
+                  Main Menu
+                </button>
+              </div>
 
               {missedWordIndexes.length > 0 && (
                 <button
                   className="game-over__button game-over__button--practice"
                   type="button"
-                  onClick={() => handleRestart([...new Set(missedWordIndexes)])}
+                  onClick={() => handleRestart(missedWordIndexes, run.section, run.level)}
                 >
                   Practice missed words
                 </button>
@@ -647,6 +909,12 @@ export const App = () => {
 
             <button type="button" onClick={handleTogglePause}>
               Resume
+            </button>
+            <button type="button" onClick={handleRestartFromPause}>
+              Restart
+            </button>
+            <button type="button" onClick={handleReturnToMenu}>
+              Main Menu
             </button>
           </div>
         </div>
