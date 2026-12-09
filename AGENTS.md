@@ -23,7 +23,7 @@ These instructions apply throughout the repository.
 - Keep world coordinates out of React state. Exchange typed, discrete events through [`GameEvents.ts`](src/game/GameEvents.ts) for game actions and outcomes. Extend `GameEventMap` when a new message is needed.
 - Keep the Phaser game instance stable throughout a mounted game. Use the existing `restart-game` flow for new runs and reserve construction and destruction for the [Phaser host](src/game/PhaserGame.tsx).
 - Keep frame-by-frame state out of React and avoid unnecessary re-renders. Derive values like wave progress from existing state, and use refs for queues, pending values, or other mutable data that does not render.
-- Preserve the shot handoff. Accept an answer once, resolve the shot in Phaser, and advance the prompt or show victory after the completion event. A restart must clear pending actions from the previous run.
+- Preserve the shot handoff. Reserve one target in Phaser before awarding points. Advance the prompt on acceptance in Survival and when the next turn is ready in Classic. Show victory after the final shot resolves. A restart must clear pending actions from the previous run.
 - Keep game rules in [`src/game/config/`](src/game/config) and vocabulary in [`src/data/words.ts`](src/data/words.ts). Give each prompt a natural single-word primary answer, with additional valid alternatives where appropriate. Use stable word identifiers for future persisted learning progress.
 
 ## Lifecycle and mobile behavior

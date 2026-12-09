@@ -6,50 +6,74 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 
 ### Gameplay
 
-- Single-asteroid arcade loop with a starting countdown, timed approaches, a shot on correct translation, and life loss when an asteroid reaches the ship. [Game scene](src/game/scenes/GameScene.ts)
+- Independent Mission and Endless objectives and Classic and Survival gameplay settings. Both gameplay options keep the three-life limit. [Game app](src/App.tsx) · [Gameplay configuration](src/game/config/gameplay.ts)
+- Classic runs with one asteroid at a time and the original countdown, flight timing, and response to missed words. Survival uses independently moving asteroids, automatic spawns, and a six-asteroid limit. [Game scene](src/game/scenes/GameScene.ts) · [Asteroid manager](src/game/asteroids/AsteroidManager.ts)
+- Survival highlights the target with the shortest time to impact. A shot reserves one target before the score or prompt changes. A collision costs one life and keeps the current word and answer draft. [Target selection](src/game/asteroids/targeting.ts) · [Game app](src/App.tsx)
 - Mission and Endless objectives, three difficulty options, progressive waves, and a maximum asteroid speed. Mission ends after the final accepted shot resolves. Endless ends when the last life is lost. [Difficulty and wave rules](src/game/config/difficulty.ts) · [Game app](src/App.tsx)
-- Scores, combo multipliers up to ×4, victory and defeat summaries, and personal bests stored locally by mode and difficulty. [Scoring rules](src/game/config/scoring.ts) · [Game app](src/App.tsx)
-- Pause and resume, automatic pause on tab switches, and restart through a typed React–Phaser event bridge. [Game app](src/App.tsx) · [Game events](src/game/GameEvents.ts) · [Game scene](src/game/scenes/GameScene.ts)
+- Scores, combo multipliers up to ×4, victory and defeat summaries, and personal bests stored locally by objective, gameplay, and difficulty. Classic retains the existing record keys. [Scoring rules](src/game/config/scoring.ts) · [Gameplay configuration](src/game/config/gameplay.ts)
+- Pause and resume, automatic pause on tab switches, restart, and return to menu through a typed React–Phaser event bridge. Survival flight and spawning pause during wave transitions. [Game app](src/App.tsx) · [Game events](src/game/GameEvents.ts) · [Game scene](src/game/scenes/GameScene.ts)
+- **Restart** in the pause menu starts a fresh countdown with the current objective, gameplay, topic, and difficulty. It resets the run while keeping personal bests. [Game app](src/App.tsx)
+- Optional hints can be enabled before a run. The single charge reveals the full English translation of the current word and recharges after 60 seconds of play. Pause freezes the countdown. [Game app](src/App.tsx) · [Game scene](src/game/scenes/GameScene.ts)
+- Asteroids render 15% smaller in Classic and Survival. The Survival target marker scales with them. [Asteroid manager](src/game/asteroids/AsteroidManager.ts)
 - Asteroid variants, a parallax star field, a gradient laser with muzzle and impact flashes, explosions, and procedural audio. [Game scene](src/game/scenes/GameScene.ts) · [Game audio](src/game/audio/gameAudio.ts)
 
 ### Vocabulary and web interface
 
-- 242 Russian-to-English prompts across 11 topics, an **All words** pool, and topic selection from the menu. Prompts have a single-word primary answer, and some accept additional translations. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
-- Shuffled vocabulary cycles, missed-word feedback, and a retry that prioritizes words missed in the most recent run. [Word queue](src/game/utils/wordOrder.ts) · [Game app](src/App.tsx)
-- Standalone web client with Mission and Endless cards, difficulty-specific records, a responsive game view, and compact controls for a reduced viewport. The compact layout already mirrors the current word near the input. [Game app](src/App.tsx) · [Layout styles](src/App.css)
+- 302 Russian-to-English prompts across 13 topics, including 25 prompts each in **Vegetables** and **Computers**. The menu supports each topic and an **All words** pool. Prompts have a single-word primary answer, and some accept additional translations. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
+- **English level** filters the selected topic by A1–C2 and applies to progress, missed-word practice, and each vocabulary cycle. Every level has enough prompts for a Mission in **All words**. Empty topic and level combinations receive a message in the menu. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
+- Shuffled vocabulary cycles, Classic missed-word feedback, and a retry that prioritizes unresolved words from the most recent run. Survival adds the unresolved prompt to review when the run ends in defeat. [Word queue](src/game/utils/wordOrder.ts) · [Game app](src/App.tsx)
+- An active Russian prompt appears in a responsive React panel above the input. [Game app](src/App.tsx) · [Layout styles](src/App.css)
+- The refreshed start menu uses separate **Classic** and **Survival** cards, independent **Mission** and **Endless** objectives with their records, a topic grid, and level options. Touch and keyboard navigation were verified at 320 × 340 CSS pixels with the Start area visible. [Start menu](src/components/StartMenu.tsx) · [Menu styles](src/components/StartMenu.css)
+- The topic picker shows how many distinct words the player has translated. Accepted answers count toward their topic and **All words**. Stable word IDs keep progress across runs and page reloads in the same browser. [Dictionary](src/data/words.ts) · [Progress storage](src/data/wordProgress.ts) · [Game app](src/App.tsx)
+- Missed prompts are tracked by word ID across runs in the browser. New runs prioritize up to three words with unresolved misses from the selected topic, and each accepted translation offsets one miss. **Practice missed words** places the last run's missed prompts first. [Miss history](src/data/missedWordHistory.ts) · [Word queue](src/game/utils/wordOrder.ts)
+- Automated checks cover target priority, Survival timing, legacy records, shot requests during pause and teardown, unique word IDs, topic progress, and the review queue. [Gameplay tests](tests/gameplay.test.mjs) · [Vocabulary tests](tests/wordProgress.test.mjs) · [Miss history tests](tests/missedWordHistory.test.mjs)
 
 ## In Progress
 
-No implementation task is currently tracked here. Topic progress is the next planned milestone.
+### Validate Survival and mobile play
+
+- [x] Play through Survival Mission in Chrome with mobile viewport and touch emulation. Verify Easy, Normal, and Hard timing, both keyboard resize paths, portrait and landscape, touch Fire, Enter, pause, restart, victory, and defeat.
+- [x] Preserve canvas proportions when the viewport is short and allow the results panel to scroll with a hidden scrollbar. Verify access to the summary and **Practice missed words** at 320 × 340 CSS pixels. [Layout styles](src/App.css)
+- [x] Review Samsung Galaxy S22 Ultra screenshots of a Survival run with the Android keyboard open and the defeat screen. The keyboard left a narrow playfield, and the retry settings displaced some of the results.
+- [x] On short screens, place **Hint** beside **Fire** and fill the side space with the existing background art. At 390 × 388 CSS pixels in Chrome emulation, the playfield grew from 184 to 212 CSS pixels in height. Collapse retry options under **Change settings** so the score, missed words, and main actions have more space. [Game app](src/App.tsx) · [Layout styles](src/App.css)
+- [x] Record a desktop Chrome emulation baseline for the menu and Survival and compare resource counts after repeated restarts.
+- [ ] Repeat the checks on physical Android and iOS devices. Verify the native keyboard, safe areas, rotation, focus, menu response, and Survival frame times with multiple asteroids.
+
+#### Performance before the main menu refresh
+
+Measured on 2026-12-03 using the production build over loopback in headless Chrome 158.0.8127.89 on Windows with an Intel Core i5-11300H and Iris Xe WebGL. The viewport was 390 × 844 CSS pixels at DPR 2 with 4× CPU throttling and the HTTP cache disabled.
+
+| Metric | Samples | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Navigation to two animation frames after Start appears | 5 | 329.3 ms | 382.3 ms |
+| Topic change to progress text update | 20 | 6.2 ms | 11.2 ms |
+| Interval between rendered Survival frames | 620 | 20.9 ms | 40.3 ms |
+| Fire submission to the first Phaser render after the score updates | 6 | 35.7 ms | 124.6 ms |
+
+Repeat the Survival sample on Hard with six asteroids at the start of each five-second window and two shots at roughly 1 and 2.8 seconds. Across three windows, 69 of 620 frame intervals exceeded 33.3 ms and the longest was 690 ms. Each restart returned to one canvas, seven display-list objects, six tweens, one scene timer, and eight textures when the first new asteroid was active.
+
+#### Paired comparison after the main menu refresh
+
+The two production builds were alternated in the same Chrome setup with the same viewport and CPU throttle. The refreshed menu uses native radio inputs and CSS. Both menus load the Phaser chunk when a run starts. The initial JavaScript and CSS together grew by about 1.7 kB gzip.
+
+| Metric | Before median / p95 | After median / p95 |
+| --- | ---: | ---: |
+| Menu ready after navigation | 348.9 / 404.1 ms | 317.0 / 585.6 ms |
+| Topic change to progress text update | 5.4 / 21.2 ms | 5.6 / 23.5 ms |
+| Interval between rendered Survival frames | 16.9 / 28.2 ms | 16.6 / 27.5 ms |
+| Fire submission to the first Phaser render after the score updates | 28.6 / 90.8 ms | 61.9 / 92.3 ms |
+
+Each version had nine menu loads, 60 topic changes, and three five-second Survival windows with two shots per window. The startup p95 was the slowest load in each set. The six shot samples per version warrant a repeat on physical devices.
+
+### Launch the Telegram Mini App
+
+- [x] Add a platform adapter for Telegram. It requests the expanded view, combines the native viewport and safe areas with the browser's visible area, handles Back, and pauses when Telegram becomes inactive. [Telegram bridge](src/platform/telegram.ts) · [Platform hook](src/platform/useGamePlatform.ts)
+- [x] Verify browser startup and simulate Telegram launch, resizing, keyboard, Back, and minimizing in Chrome. Check all four objective and gameplay combinations and the fallback for older clients.
+- [ ] Configure a bot with an HTTPS test build and verify Mission, Endless, Classic, and Survival in the Telegram WebView on Android and iOS. Check keyboard fit with native viewport and safe-area values, and adjust the Phaser layout if the playfield is too narrow.
 
 ## Planned
 
-### 1. Track vocabulary progress by topic
-
-- [ ] Give vocabulary entries stable identifiers. Store distinct correctly translated words in the browser and show the count for the selected topic, such as **Kitchen · 8 of 22**.
-- [ ] Count each word once toward its topic, including when it appears in **All words**. Keep progress when the player reloads the app or starts another run.
-- [ ] Track missed words across runs for personalized repetition. Use that history to prioritize recurring mistakes alongside the existing last-run review.
-- [ ] Expand thematic categories and accepted translations. Keep a natural one-word answer available for every timed prompt and add context where the source word is ambiguous.
-- [ ] Tag and organize vocabulary by CEFR levels A1–C2. Keep vocabulary level separate from the Easy, Normal, and Hard settings that control reaction time.
-
-### 2. Move the prompt and separate objectives from gameplay
-
-- [ ] Move the active Russian word from the asteroid sprite to a dedicated React panel above the answer field. Keep the displayed prompt, input validation, and active target synchronized through countdowns, shots, impacts, and restarts.
-- [ ] Split **Game Objective** and **Gameplay** into independent selections. Keep **Mission** as a finite sequence of waves and **Endless** as a run that lasts until the final life is lost. Gameplay selection controls how asteroids spawn and how the player targets them.
-- [ ] Introduce **Classic** as the explicit single-asteroid option. Carry forward the current timing and behavior for Mission and Endless.
-- [ ] Add a shared Phaser asteroid controller for spawn, movement, target identity, hit resolution, collision, and cleanup. Use it for Classic and Survival, while exposing only the prompt and relevant events to React.
-- [ ] Add **Survival** with multiple asteroids on screen. Automatically prioritize the asteroid with the shortest estimated time to impact, resolve ties predictably, and bind a submitted answer to its target until the shot resolves.
-
-### 3. Validate effects and mobile play
-
-- [ ] Extend the existing laser effects for Survival targeting. Verify the link between the active target, shot, and impact while keeping shot timing consistent.
-- [ ] Profile gameplay on mobile hardware, especially with multiple asteroids. Measure frame time and check that tweens, particles, and textures remain bounded across restarts.
-- [ ] Validate mobile layout, safe areas, rotation, keyboard resizing, and focus on real Android and iOS devices. Cover start, input, pause, results, and restart on short screens.
-
-### 4. Launch the Telegram Mini App
-
-- [ ] Add a platform adapter for Telegram and preserve the standalone browser entry point. Integrate WebView lifecycle, viewport and safe-area handling, and native navigation where appropriate.
-- [ ] Verify Mission, Endless, Classic, and Survival in the Telegram WebView. Establish account and data boundaries before adding identity-dependent features.
+- [ ] Define the account and storage boundaries for cross-device progress, including server-side validation of Telegram launch data.
 
 ## Future
 
