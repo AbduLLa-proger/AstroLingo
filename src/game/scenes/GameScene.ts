@@ -1,8 +1,9 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
-import { getAsteroidDuration, type Difficulty } from "../config/difficulty";
-import { WORDS } from "../../data/words";
-import { GameEvents, type GameEventMap } from "../GameEvents";
+import { getAsteroidDuration } from "../config/difficulty";
+import { getSurvivalTiming, HINT_RECHARGE_SECONDS } from "../config/gameplay";
+import { ASTEROID_TEXTURES, AsteroidManager } from "../asteroids/AsteroidManager";
+import { GameEvents, type GameEventMap, type RunConfig, type ShotRequest } from "../GameEvents";
 import {
   playDamageSound,
   playExplosionSound,
@@ -10,45 +11,22 @@ import {
   playWaveCompleteSound,
 } from "../audio/gameAudio";
 
-const ASTEROID_TEXTURES = [
-  "asteroid-01",
-  "asteroid-02",
-  "asteroid-03",
-  "asteroid-04",
-] as const;
-
-const ASTEROID_EDGE_PADDING = 105;
+const GAME_FONT = "Inter, system-ui, sans-serif";
+const LASER_BEAM_TEXTURE = "player-laser-beam";
+const LASER_FLASH_TEXTURE = "player-laser-flash";
 
 export class GameScene extends Phaser.Scene {
-  private asteroid?: Phaser.GameObjects.Container;
   private ship?: Phaser.GameObjects.Container;
-  private asteroidLabel?: Phaser.GameObjects.Text;
-  private asteroidTween?: Phaser.Tweens.Tween;
-  private asteroidLabelBackground?: Phaser.GameObjects.Graphics;
-
   private farStars?: Phaser.GameObjects.Container;
   private middleStars?: Phaser.GameObjects.Container;
   private nearStars?: Phaser.GameObjects.Container;
-
-  private asteroidSprite?: Phaser.GameObjects.Image;
-
-  private previousAsteroidTexture: (typeof ASTEROID_TEXTURES)[number] | null =
-    null;
-
-  private previousAsteroidX = GAME_WIDTH / 2;
+  private asteroids?: AsteroidManager;
+  private hintRechargeTimer?: Phaser.Time.TimerEvent;
+  private permanentObjects = new Set<Phaser.GameObjects.GameObject>();
+  private config: RunConfig;
   private currentWave = 1;
-  private difficulty: Difficulty;
-  private isStartCountdownActive = false;
+  private phase: "countdown" | "playing" | "resolving" | "ended" = "countdown";
   private pauseStartedAt: number | null = null;
-
-  private readonly handleCorrectAnswerEvent = ({
-    nextWord,
-    wave,
-    earnedScore,
-    comboMultiplier,
-  }: GameEventMap["correct-answer"]) => {
-    this.handleCorrectAnswer(nextWord, wave, earnedScore, comboMultiplier);
-  };
 
   private readonly handlePauseChanged = (paused: boolean) => {
     if (paused && this.pauseStartedAt === null) {
@@ -138,40 +116,6 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(240, 0.009);
   }
 
-  private getRandomAsteroidTexture() {
-    const availableTextures = ASTEROID_TEXTURES.filter(
-      (texture) => texture !== this.previousAsteroidTexture,
-    );
-
-    const texture = Phaser.Math.RND.pick(availableTextures);
-
-    this.previousAsteroidTexture = texture;
-
-    return texture;
-  }
-
-  private getRandomAsteroidX() {
-    const padding = ASTEROID_EDGE_PADDING;
-    const minimumDifference = 55;
-
-    let nextX = Phaser.Math.Between(padding, GAME_WIDTH - padding);
-
-    let attempts = 0;
-
-    while (
-      Math.abs(nextX - this.previousAsteroidX) < minimumDifference &&
-      attempts < 10
-    ) {
-      nextX = Phaser.Math.Between(padding, GAME_WIDTH - padding);
-
-      attempts += 1;
-    }
-
-    this.previousAsteroidX = nextX;
-
-    return nextX;
-  }
-
   private showWaveTransition(
     previousWave: number,
     nextWave: number,
@@ -197,7 +141,7 @@ export class GameScene extends Phaser.Scene {
 
     const completeText = this.add
       .text(0, -46, `WAVE ${previousWave} COMPLETE`, {
-        fontFamily: "Arial",
+        fontFamily: GAME_FONT,
         fontSize: "13px",
         fontStyle: "bold",
         color: "#73caff",
@@ -206,16 +150,18 @@ export class GameScene extends Phaser.Scene {
 
     const waveText = this.add
       .text(0, -5, `WAVE ${nextWave}`, {
-        fontFamily: "Arial",
+        fontFamily: GAME_FONT,
         fontSize: "32px",
         fontStyle: "bold",
         color: "#ffffff",
       })
       .setOrigin(0.5);
 
+    const isFaster =
+      this.getFlightDuration(nextWave) < this.getFlightDuration(previousWave);
     const speedText = this.add
-      .text(0, 39, "SPEED INCREASED", {
-        fontFamily: "Arial",
+      .text(0, 39, isFaster ? "SPEED INCREASED" : "MAX SPEED", {
+        fontFamily: GAME_FONT,
         fontSize: "12px",
         fontStyle: "bold",
         color: "#55e5ff",
@@ -245,41 +191,78 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private startAsteroidMovement() {
-    if (!this.asteroid || this.isStartCountdownActive) {
-      return;
-    }
-
-    this.asteroidTween?.stop();
-
-    this.asteroidTween = this.tweens.add({
-      targets: this.asteroid,
-      y: GAME_HEIGHT - 155,
-      duration: getAsteroidDuration(this.currentWave, this.difficulty),
-      ease: "Linear",
-
-      onComplete: () => {
-        if (!this.asteroid || !this.ship) {
-          return;
-        }
-
-        this.asteroid.setAlpha(0);
-
-        this.createExplosion(this.ship.x, this.ship.y - 25);
-
-        this.createShipDamageEffect();
-
-        GameEvents.emit("asteroid-hit", undefined);
-      },
-    });
+  private getFlightDuration(wave = this.currentWave) {
+    return this.config.gameplay === "classic"
+      ? getAsteroidDuration(wave, this.config.difficulty)
+      : getSurvivalTiming(wave, this.config.difficulty).flightDuration;
   }
 
-  private readonly handleGameOverEvent = () => {
-    this.asteroidTween?.stop();
+  private startPlaying(initial = false) {
+    const asteroids = this.asteroids;
+    if (!asteroids || this.phase === "ended") return;
+
+    if (this.config.gameplay === "classic") {
+      if (initial) asteroids.launchPrepared();
+      else asteroids.spawn(this.getFlightDuration());
+    } else {
+      const { spawnInterval, flightDuration } = getSurvivalTiming(
+        this.currentWave,
+        this.config.difficulty,
+      );
+      if (initial) asteroids.spawn(flightDuration);
+      else asteroids.resumeFlight();
+      asteroids.startSpawning(spawnInterval, flightDuration);
+    }
+
+    this.phase = "playing";
+    GameEvents.emit("turn-ready", { runId: this.config.runId, hasTarget: asteroids.hasTarget });
+  }
+
+  private readonly handleImpact = (asteroidId: number) => {
+    if (this.phase !== "playing" || !this.ship) return;
+
+    this.createExplosion(this.ship.x, this.ship.y - 25, "ship");
+    this.createShipDamageEffect();
+    GameEvents.emit("asteroid-hit", { runId: this.config.runId, asteroidId });
+
+    if (this.phase === "playing" && this.config.gameplay === "classic") {
+      this.asteroids?.spawn(this.getFlightDuration());
+    }
   };
 
-  private readonly handleRestartGameEvent = (data: GameEventMap["restart-game"]) => {
-    this.scene.restart(data);
+  private readonly endRun = ({ runId }: { runId: number }) => {
+    if (runId !== this.config.runId || this.phase === "ended") return;
+
+    this.phase = "ended";
+    this.asteroids?.destroy();
+    this.asteroids = undefined;
+    this.time.removeAllEvents();
+    this.time.clearPendingEvents();
+    this.hintRechargeTimer = undefined;
+    this.tweens.killAll();
+    for (const object of [...this.children.getChildren()]) {
+      if (!this.permanentObjects.has(object)) object.destroy();
+    }
+  };
+
+  private readonly handleRestart = (config: RunConfig) => {
+    this.endRun(this.config);
+    this.scene.restart(config);
+  };
+
+  private readonly handleHintUsed = ({ runId }: GameEventMap["hint-used"]) => {
+    if (runId !== this.config.runId || this.phase !== "playing" || this.hintRechargeTimer) return;
+
+    let secondsRemaining: number = HINT_RECHARGE_SECONDS;
+    this.hintRechargeTimer = this.time.addEvent({
+      delay: 1000,
+      repeat: HINT_RECHARGE_SECONDS - 1,
+      callback: () => {
+        secondsRemaining -= 1;
+        if (secondsRemaining === 0) this.hintRechargeTimer = undefined;
+        GameEvents.emit("hint-recharge", { runId, secondsRemaining });
+      },
+    });
   };
 
   private showStartCountdown(onComplete: () => void) {
@@ -298,7 +281,7 @@ export class GameScene extends Phaser.Scene {
 
     const text = this.add
       .text(0, 0, "3", {
-        fontFamily: "Arial",
+        fontFamily: GAME_FONT,
         fontSize: "72px",
         fontStyle: "bold",
         color: "#ffffff",
@@ -454,41 +437,6 @@ export class GameScene extends Phaser.Scene {
     this.startStarParallax();
   }
 
-  private setRandomAsteroidSize() {
-    if (!this.asteroidSprite) {
-      return;
-    }
-
-    const size = Phaser.Math.Between(150, 175);
-
-    this.asteroidSprite.setDisplaySize(size, size);
-  }
-
-  private resetAsteroid(word: string, wave: number) {
-    if (!this.asteroid) {
-      return;
-    }
-
-    this.asteroidTween?.stop();
-
-    this.currentWave = wave;
-
-    const nextAsteroidTexture = this.getRandomAsteroidTexture();
-
-    this.asteroidSprite?.setTexture(nextAsteroidTexture);
-
-    this.setRandomAsteroidSize();
-
-    this.asteroid.setPosition(this.getRandomAsteroidX(), 145);
-
-    this.asteroid.setScale(1);
-    this.asteroid.setAlpha(1);
-
-    this.setAsteroidWord(word);
-
-    this.startAsteroidMovement();
-  }
-
   private createSpaceBackground() {
     const background = this.add.image(
       GAME_WIDTH / 2,
@@ -501,28 +449,17 @@ export class GameScene extends Phaser.Scene {
     background.setDepth(-10);
   }
 
-  private readonly handleShowNextWordEvent = ({
-    word,
-    wave,
-  }: GameEventMap["show-next-word"]) => {
-    this.resetAsteroid(word, wave);
-  };
-
-  constructor(difficulty: Difficulty = "normal") {
+  constructor(config: RunConfig) {
     super("GameScene");
-    this.difficulty = difficulty;
+    this.config = config;
   }
 
   preload() {
     this.load.image("player-ship", "/assets/game/ships/player-ship-v2.png");
 
-    this.load.image("asteroid-01", "/assets/game/asteroids/asteroid-01.png");
-
-    this.load.image("asteroid-02", "/assets/game/asteroids/asteroid-02.png");
-
-    this.load.image("asteroid-03", "/assets/game/asteroids/asteroid-03.png");
-
-    this.load.image("asteroid-04", "/assets/game/asteroids/asteroid-04.png");
+    for (const texture of ASTEROID_TEXTURES) {
+      this.load.image(texture, `/assets/game/asteroids/${texture}.png`);
+    }
 
     this.load.image(
       "space-background",
@@ -530,48 +467,53 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  create({
-    word,
-    wave = 1,
-    difficulty = this.difficulty,
-  }: Partial<GameEventMap["restart-game"]> = {}) {
-    this.isStartCountdownActive = true;
+  create(config: Partial<RunConfig> = {}) {
+    this.config = { ...this.config, ...config };
+    this.phase = "countdown";
     this.pauseStartedAt = null;
-    this.asteroidTween = undefined;
-    this.currentWave = wave;
-    this.difficulty = difficulty;
+    this.currentWave = 1;
 
     this.createSpaceBackground();
     this.createStars();
-    this.createAsteroid(word);
-    if (word !== undefined) {
-      this.setRandomAsteroidSize();
-    }
     this.createShip();
-    this.showStartCountdown(() => {
-      this.isStartCountdownActive = false;
+    this.createLaserTextures();
+    this.permanentObjects = new Set(this.children.getChildren());
+    this.asteroids = new AsteroidManager(
+      this,
+      this.config.gameplay,
+      this.handleImpact,
+      (hasTarget) => {
+        if (this.phase === "playing") {
+          GameEvents.emit("target-availability", { runId: this.config.runId, hasTarget });
+        }
+      },
+    );
+    if (this.config.gameplay === "classic") {
+      this.asteroids.spawn(this.getFlightDuration(), false, config.runId === undefined ? 165 : undefined);
+    }
+    this.showStartCountdown(() => this.startPlaying(true));
 
-      this.startAsteroidMovement();
-
-      GameEvents.emit("countdown-complete", undefined);
-    });
-
-    GameEvents.on("game-over", this.handleGameOverEvent);
-    GameEvents.on("restart-game", this.handleRestartGameEvent);
-    GameEvents.on("correct-answer", this.handleCorrectAnswerEvent);
-    GameEvents.on("show-next-word", this.handleShowNextWordEvent);
+    const removeShotHandler = GameEvents.registerShotHandler(this.acceptShot);
+    GameEvents.on("hint-used", this.handleHintUsed);
+    GameEvents.on("end-run", this.endRun);
+    GameEvents.on("restart-game", this.handleRestart);
     GameEvents.on("pause-changed", this.handlePauseChanged);
 
     this.events.once(Phaser.Scenes.Events.CREATE, () => {
       this.handlePauseChanged(GameEvents.isPaused);
+      GameEvents.emit("scene-ready", { runId: this.config.runId });
     });
 
     const cleanup = () => {
-      GameEvents.off("correct-answer", this.handleCorrectAnswerEvent);
-      GameEvents.off("show-next-word", this.handleShowNextWordEvent);
-      GameEvents.off("game-over", this.handleGameOverEvent);
-      GameEvents.off("restart-game", this.handleRestartGameEvent);
+      removeShotHandler();
+      GameEvents.off("hint-used", this.handleHintUsed);
+      GameEvents.off("end-run", this.endRun);
+      GameEvents.off("restart-game", this.handleRestart);
       GameEvents.off("pause-changed", this.handlePauseChanged);
+      this.asteroids?.destroy();
+      this.asteroids = undefined;
+      this.hintRechargeTimer = undefined;
+      this.permanentObjects.clear();
       this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
       this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
     };
@@ -580,68 +522,8 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
   }
 
-  private setAsteroidWord(word: string) {
-    const label = this.asteroidLabel;
-    const background = this.asteroidLabelBackground;
-    if (!label || !background) {
-      return;
-    }
-
-    const horizontalPadding = 12;
-    const maxWidth = (ASTEROID_EDGE_PADDING - 8) * 2;
-
-    label.setText(word);
-    label.setScale(Math.min(1, (maxWidth - horizontalPadding * 2) / label.width));
-
-    const width = Math.ceil(label.displayWidth) + horizontalPadding * 2;
-    const height = Math.max(32, Math.ceil(label.displayHeight) + 8);
-    const radius = 8;
-
-    background
-      .clear()
-      .fillStyle(0x081122, 0.88)
-      .fillRoundedRect(-width / 2, -height / 2, width, height, radius)
-      .lineStyle(1, 0x9fd3f7, 0.56)
-      .strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
-  }
-
-  private createAsteroid(word = WORDS[0].source) {
-    const asteroid = this.add.container(this.getRandomAsteroidX(), 145);
-
-    const asteroidTexture = this.getRandomAsteroidTexture();
-
-    const asteroidSprite = this.add.image(0, 0, asteroidTexture);
-
-    asteroidSprite.setDisplaySize(165, 165);
-
-    this.asteroidSprite = asteroidSprite;
-
-    const label = this.add
-      .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "23px",
-        fontStyle: "bold",
-        color: "#f4f8ff",
-        resolution: 2,
-      })
-      .setOrigin(0.5);
-
-    const labelBackground = this.add.graphics();
-
-    asteroid.add([asteroidSprite, labelBackground, label]);
-
-    this.tweens.add({
-      targets: asteroidSprite,
-      angle: 360,
-      duration: 24000,
-      repeat: -1,
-      ease: "Linear",
-    });
-
-    this.asteroid = asteroid;
-    this.asteroidLabel = label;
-    this.asteroidLabelBackground = labelBackground;
-    this.setAsteroidWord(word);
+  update() {
+    this.asteroids?.updateIndicator();
   }
 
   private createShip() {
@@ -669,186 +551,108 @@ export class GameScene extends Phaser.Scene {
     this.ship = ship;
   }
 
-  private createLaserElectricSparks(
-    startX: number,
-    startY: number,
-    endX: number,
-    endY: number,
-    angle: number,
-  ) {
-    const sparkCount = 8;
+  private createLaserTextures() {
+    if (!this.textures.exists(LASER_BEAM_TEXTURE)) {
+      const beam = this.textures.createCanvas(LASER_BEAM_TEXTURE, 64, 32);
+      if (beam) {
+        const context = beam.getContext();
+        const glow = context.createLinearGradient(0, 0, 0, beam.height);
+        const glowStops = [
+          [0, "rgba(24, 88, 255, 0)"],
+          [0.19, "rgba(19, 103, 255, 0.11)"],
+          [0.32, "rgba(32, 157, 255, 0.38)"],
+          [0.41, "rgba(72, 201, 255, 0.68)"],
+          [0.46, "rgba(149, 233, 255, 0.92)"],
+        ] as const;
+        for (const [position, color] of glowStops) {
+          glow.addColorStop(position, color);
+          glow.addColorStop(1 - position, color);
+        }
+        glow.addColorStop(0.5, "#f5fdff");
+        context.fillStyle = glow;
+        context.fillRect(0, 0, beam.width, beam.height);
 
-    for (let index = 0; index < sparkCount; index += 1) {
-      const progress = Phaser.Math.FloatBetween(0.12, 0.9);
+        const ends = context.createLinearGradient(0, 0, beam.width, 0);
+        ends.addColorStop(0, "rgba(255, 255, 255, 0.15)");
+        ends.addColorStop(0.05, "rgba(255, 255, 255, 0.82)");
+        ends.addColorStop(0.93, "#ffffff");
+        ends.addColorStop(1, "rgba(255, 255, 255, 0)");
+        context.globalCompositeOperation = "destination-in";
+        context.fillStyle = ends;
+        context.fillRect(0, 0, beam.width, beam.height);
+        context.globalCompositeOperation = "source-over";
+        beam.refresh();
+      }
+    }
 
-      const baseX = Phaser.Math.Interpolation.Linear([startX, endX], progress);
-
-      const baseY = Phaser.Math.Interpolation.Linear([startY, endY], progress);
-
-      const perpendicularAngle = angle + Math.PI / 2;
-      const offset = Phaser.Math.FloatBetween(-7, 7);
-
-      const sparkX = baseX + Math.cos(perpendicularAngle) * offset;
-
-      const sparkY = baseY + Math.sin(perpendicularAngle) * offset;
-
-      const spark = this.add.circle(
-        sparkX,
-        sparkY,
-        Phaser.Math.FloatBetween(1.2, 2.4),
-        Phaser.Math.RND.pick([0x3dbdff, 0x74ecff, 0xffffff]),
-        Phaser.Math.FloatBetween(0.65, 0.95),
-      );
-
-      this.tweens.add({
-        targets: spark,
-        alpha: 0,
-        scale: 0,
-        duration: Phaser.Math.Between(80, 160),
-        ease: "Quad.Out",
-        onComplete: () => {
-          spark.destroy();
-        },
-      });
+    if (!this.textures.exists(LASER_FLASH_TEXTURE)) {
+      const flash = this.textures.createCanvas(LASER_FLASH_TEXTURE, 64, 64);
+      if (flash) {
+        const context = flash.getContext();
+        const center = flash.width / 2;
+        const glow = context.createRadialGradient(center, center, 0, center, center, center);
+        glow.addColorStop(0, "#ffffff");
+        glow.addColorStop(0.18, "rgba(206, 249, 255, 0.98)");
+        glow.addColorStop(0.42, "rgba(53, 182, 255, 0.44)");
+        glow.addColorStop(1, "rgba(34, 93, 255, 0)");
+        context.fillStyle = glow;
+        context.fillRect(0, 0, flash.width, flash.height);
+        flash.refresh();
+      }
     }
   }
 
-  private createLaserEffect(
-    startX: number,
-    startY: number,
-    endX: number,
-    endY: number,
-  ) {
+  private createLaserEffect(startX: number, startY: number, targetX: number, targetY: number) {
     playLaserSound();
 
-    const distance = Phaser.Math.Distance.Between(startX, startY, endX, endY);
-
-    const angle = Phaser.Math.Angle.Between(startX, startY, endX, endY);
-
-    const rotation = angle + Math.PI / 2;
-
-    const outerGlow = this.add
-      .rectangle(startX, startY, 42, distance, 0x0057ff, 0.14)
-      .setOrigin(0.5, 1)
-      .setRotation(rotation)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const blueGlow = this.add
-      .rectangle(startX, startY, 28, distance, 0x007dff, 0.24)
-      .setOrigin(0.5, 1)
-      .setRotation(rotation)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const cyanGlow = this.add
-      .rectangle(startX, startY, 16, distance, 0x00bfff, 0.5)
-      .setOrigin(0.5, 1)
-      .setRotation(rotation)
-      .setBlendMode(Phaser.BlendModes.ADD);
+    const targetDistance = Phaser.Math.Distance.Between(startX, startY, targetX, targetY);
+    const angle = Phaser.Math.Angle.Between(startX, startY, targetX, targetY);
+    const length = Math.max(targetDistance / 2, targetDistance - 28);
+    const impactX = startX + Math.cos(angle) * length;
+    const impactY = startY + Math.sin(angle) * length;
 
     const beam = this.add
-      .rectangle(startX, startY, 9, distance, 0x18dfff, 0.95)
-      .setOrigin(0.5, 1)
-      .setRotation(rotation)
+      .image(startX, startY, LASER_BEAM_TEXTURE)
+      .setOrigin(0, 0.5)
+      .setRotation(angle)
+      .setDisplaySize(1, 28)
+      .setDepth(1)
       .setBlendMode(Phaser.BlendModes.ADD);
 
-    const core = this.add
-      .rectangle(startX, startY, 4, distance, 0xc8faff, 1)
-      .setOrigin(0.5, 1)
-      .setRotation(rotation)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const laserObjects = [outerGlow, blueGlow, cyanGlow, beam, core];
-
-    this.createLaserElectricSparks(startX, startY, endX, endY, angle);
-
-    this.createMuzzleFlash(startX, startY);
-    this.createImpactFlash(endX, endY);
-
-    this.time.delayedCall(300, () => {
-      this.tweens.add({
-        targets: laserObjects,
-        alpha: 0,
-        duration: 180,
-        ease: "Quad.Out",
-
-        onComplete: () => {
-          laserObjects.forEach((object) => {
-            object.destroy();
-          });
-        },
-      });
-    });
-  }
-
-  private createMuzzleFlash(x: number, y: number) {
-    const outerFlash = this.add
-      .circle(x, y, 24, 0x006dff, 0.3)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const middleFlash = this.add
-      .circle(x, y, 14, 0x00bfff, 0.65)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const innerFlash = this.add
-      .circle(x, y, 6, 0xd8fbff, 1)
-      .setBlendMode(Phaser.BlendModes.ADD);
+    this.createLaserFlash(startX, startY, 24, 110);
 
     this.tweens.add({
-      targets: outerFlash,
-      scale: 1.8,
-      alpha: 0,
-      duration: 300,
+      targets: beam,
+      displayWidth: length,
+      duration: 80,
       onComplete: () => {
-        outerFlash.destroy();
-      },
-    });
-
-    this.tweens.add({
-      targets: middleFlash,
-      scale: 1.5,
-      alpha: 0,
-      duration: 220,
-      onComplete: () => {
-        middleFlash.destroy();
-      },
-    });
-
-    this.tweens.add({
-      targets: innerFlash,
-      scale: 1.3,
-      alpha: 0,
-      duration: 180,
-      onComplete: () => {
-        innerFlash.destroy();
+        this.createLaserFlash(impactX, impactY, 34, 145);
+        this.tweens.add({
+          targets: beam,
+          alpha: 0,
+          displayHeight: 15,
+          duration: 145,
+          ease: "Quad.Out",
+          onComplete: () => beam.destroy(),
+        });
       },
     });
   }
 
-  private createImpactFlash(x: number, y: number) {
-    const outerFlash = this.add
-      .circle(x, y, 30, 0x006dff, 0.3)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const middleFlash = this.add
-      .circle(x, y, 17, 0x00c8ff, 0.7)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const innerFlash = this.add
-      .circle(x, y, 7, 0xffffff, 1)
+  private createLaserFlash(x: number, y: number, size: number, duration: number) {
+    const flash = this.add
+      .image(x, y, LASER_FLASH_TEXTURE)
+      .setDisplaySize(size, size)
+      .setDepth(2)
       .setBlendMode(Phaser.BlendModes.ADD);
 
     this.tweens.add({
-      targets: [outerFlash, middleFlash, innerFlash],
-      scale: 1.6,
+      targets: flash,
       alpha: 0,
-      duration: 320,
+      scale: flash.scale * 1.55,
+      duration,
       ease: "Quad.Out",
-
-      onComplete: () => {
-        outerFlash.destroy();
-        middleFlash.destroy();
-        innerFlash.destroy();
-      },
+      onComplete: () => flash.destroy(),
     });
   }
 
@@ -876,7 +680,7 @@ export class GameScene extends Phaser.Scene {
 
     const scoreText = this.add
       .text(0, 0, `+${earnedScore}`, {
-        fontFamily: "Arial",
+        fontFamily: GAME_FONT,
         fontSize: "24px",
         fontStyle: "bold",
         color: "#ffffff",
@@ -891,7 +695,7 @@ export class GameScene extends Phaser.Scene {
     if (comboMultiplier > 1) {
       const comboText = this.add
         .text(0, 28, `COMBO x${comboMultiplier}`, {
-          fontFamily: "Arial",
+          fontFamily: GAME_FONT,
           fontSize: "13px",
           fontStyle: "bold",
           color: "#54e5ff",
@@ -936,112 +740,116 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private handleCorrectAnswer(
-    nextWord: string | null,
-    nextWave: number,
-    earnedScore: number,
-    comboMultiplier: number,
-  ) {
-    if (!this.ship || !this.asteroid) {
-      return;
+  private readonly acceptShot = (request: ShotRequest) => {
+    const asteroids = this.asteroids;
+    if (!this.ship || !asteroids || this.phase !== "playing" || request.runId !== this.config.runId) {
+      return null;
     }
 
+    const target = asteroids.reserveTarget();
+    if (!target) return null;
+
+    const { nextWave, missionComplete, earnedScore, comboMultiplier, runId } = request;
     const previousWave = this.currentWave;
+    const waveTransition = nextWave > previousWave;
+    const classic = this.config.gameplay === "classic";
+    if (classic || missionComplete || waveTransition) {
+      this.phase = "resolving";
+      asteroids.suspendFlight();
+    }
 
-    const isWaveTransition = nextWave > previousWave;
-
-    this.asteroidTween?.stop();
-
-    const laserStartX = this.ship.x;
-
-    const laserStartY = this.ship.y - 44;
-
-    const laserEndX = this.asteroid.x;
-
-    const laserEndY = this.asteroid.y + 58;
-
-    this.createLaserEffect(laserStartX, laserStartY, laserEndX, laserEndY);
-
-    this.createScorePopup(
-      this.asteroid.x,
-      this.asteroid.y + 95,
-      earnedScore,
-      comboMultiplier,
-    );
+    const { x, y } = target.body;
+    this.createLaserEffect(this.ship.x, this.ship.y - 44, x, y);
+    this.createScorePopup(x, y + 95, earnedScore, comboMultiplier);
 
     this.time.delayedCall(180, () => {
-      if (!this.asteroid) {
-        return;
-      }
-
-      this.createExplosion(this.asteroid.x, this.asteroid.y);
-
+      if (this.phase === "ended" || runId !== this.config.runId) return;
+      this.createExplosion(x, y, "asteroid");
       this.cameras.main.shake(90, 0.0025);
     });
 
     this.time.delayedCall(280, () => {
-      if (!this.asteroid) {
-        return;
-      }
-
+      if (this.phase === "ended" || runId !== this.config.runId) return;
       this.tweens.add({
-        targets: this.asteroid,
-
+        targets: target.body,
         scaleX: 1.25,
         scaleY: 1.25,
         alpha: 0,
-
         duration: 350,
         ease: "Power2",
-
         onComplete: () => {
-          if (nextWord === null) {
+          asteroids.removeReserved(target.id);
+          if (this.phase === "ended" || runId !== this.config.runId) return;
+
+          if (missionComplete) {
+            this.endRun({ runId });
             playWaveCompleteSound();
-            GameEvents.emit("shot-complete", { missionComplete: true });
-            return;
-          }
-
-          if (isWaveTransition) {
+            GameEvents.emit("mission-complete", { runId });
+          } else if (waveTransition) {
             this.showWaveTransition(previousWave, nextWave, () => {
-              this.resetAsteroid(nextWord, nextWave);
-
-              GameEvents.emit("shot-complete", { missionComplete: false });
+              this.currentWave = nextWave;
+              this.startPlaying();
             });
-
-            return;
+          } else if (classic) {
+            this.time.delayedCall(250, () => this.startPlaying());
           }
-
-          this.time.delayedCall(250, () => {
-            this.resetAsteroid(nextWord, nextWave);
-
-            GameEvents.emit("shot-complete", { missionComplete: false });
-          });
         },
       });
     });
-  }
 
-  private createExplosion(x: number, y: number) {
+    return { hasTarget: asteroids.hasTarget };
+  };
+
+  private createExplosion(x: number, y: number, source: "asteroid" | "ship") {
     playExplosionSound();
 
-    for (let index = 0; index < 14; index += 1) {
-      const particle = this.add.circle(
-        x,
-        y,
-        Phaser.Math.Between(2, 5),
-        Phaser.Math.RND.pick([0xffb347, 0xff7a35, 0xffe066]),
-      );
+    const flash = this.add.graphics({ x, y })
+      .setDepth(5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .fillStyle(0xff672c, 0.18)
+      .fillCircle(0, 0, 46)
+      .fillStyle(0xffa343, 0.38)
+      .fillCircle(0, 0, 27)
+      .fillStyle(0xffedbf, 0.9)
+      .fillCircle(0, 0, 11)
+      .lineStyle(2, 0xffb65a, 0.48)
+      .strokeCircle(0, 0, 38)
+      .setScale(0.65);
 
-      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-      const distance = Phaser.Math.Between(30, 95);
+    this.tweens.add({
+      targets: flash,
+      alpha: 0,
+      scale: 1.5,
+      duration: 230,
+      ease: "Quad.Out",
+      onComplete: () => flash.destroy(),
+    });
+
+    const particleCount = 14;
+    for (let index = 0; index < particleCount; index += 1) {
+      const isFragment = source === "asteroid" && index % 2 === 0;
+      const particle = isFragment
+        ? this.add
+            .polygon(x, y, "0 4 3 0 9 1 12 6 8 11 2 9", 0x544758)
+            .setStrokeStyle(1, 0xff9c55, 0.65)
+        : this.add
+            .ellipse(x, y, 11, 3, 0xffba5c)
+            .setBlendMode(Phaser.BlendModes.ADD);
+      const angle = (index + Math.random()) * ((Math.PI * 2) / particleCount);
+      const distance = Phaser.Math.FloatBetween(48, 104);
+      particle
+        .setDepth(6)
+        .setRotation(angle)
+        .setScale(Phaser.Math.FloatBetween(0.7, 1.4));
 
       this.tweens.add({
         targets: particle,
         x: x + Math.cos(angle) * distance,
         y: y + Math.sin(angle) * distance,
         alpha: 0,
-        scale: 0,
-        duration: Phaser.Math.Between(300, 550),
+        scale: isFragment ? 0.35 : 0,
+        rotation: isFragment ? angle + 2 : angle,
+        duration: Phaser.Math.Between(280, 460),
         ease: "Power2",
         onComplete: () => {
           particle.destroy();

@@ -1,4 +1,5 @@
 import type { Difficulty } from "./config/difficulty";
+import type { GameplayMode } from "./config/gameplay";
 
 type GameEvent = keyof GameEventMap;
 
@@ -11,33 +12,41 @@ type UnknownListener = (payload: unknown) => void;
 const listeners = new Map<GameEvent, Set<UnknownListener>>();
 let paused = false;
 
+export interface RunConfig {
+  runId: number;
+  difficulty: Difficulty;
+  gameplay: GameplayMode;
+}
+
+interface RunEvent {
+  runId: number;
+}
+
+interface TargetAvailability extends RunEvent {
+  hasTarget: boolean;
+}
+
+export interface ShotRequest extends RunEvent {
+  nextWave: number;
+  missionComplete: boolean;
+  earnedScore: number;
+  comboMultiplier: number;
+}
+
+type ShotHandler = (request: ShotRequest) => { hasTarget: boolean } | null;
+let shotHandler: ShotHandler | undefined;
+
 export interface GameEventMap {
-  "correct-answer": {
-    nextWord: string | null;
-    wave: number;
-    earnedScore: number;
-    comboMultiplier: number;
-  };
-
-  "shot-complete": { missionComplete: boolean };
-  "asteroid-hit": undefined;
-
-  "show-next-word": {
-    word: string;
-    wave: number;
-  };
-
-  "game-over": undefined;
-
-  "restart-game": {
-    word: string;
-    wave: number;
-    difficulty: Difficulty;
-  };
-
+  "scene-ready": RunEvent;
+  "turn-ready": TargetAvailability;
+  "target-availability": TargetAvailability;
+  "mission-complete": RunEvent;
+  "asteroid-hit": RunEvent & { asteroidId: number };
+  "hint-used": RunEvent;
+  "hint-recharge": RunEvent & { secondsRemaining: number };
+  "end-run": RunEvent;
+  "restart-game": RunConfig;
   "pause-changed": boolean;
-
-  "countdown-complete": undefined;
 }
 
 export const GameEvents = {
@@ -52,6 +61,18 @@ export const GameEvents = {
 
     paused = nextPaused;
     GameEvents.emit("pause-changed", paused);
+  },
+
+  registerShotHandler(handler: ShotHandler) {
+    shotHandler = handler;
+
+    return () => {
+      if (shotHandler === handler) shotHandler = undefined;
+    };
+  },
+
+  requestShot(request: ShotRequest) {
+    return paused ? null : shotHandler?.(request) ?? null;
   },
 
   on<TEvent extends GameEvent>(
