@@ -397,6 +397,20 @@
   display: block;
 }
 
+.translation--choice {
+  padding-block: 10px 12px;
+}
+
+.translation--choice .translation__prompt {
+  margin-bottom: 6px;
+}
+
+.translation__accepted {
+  display: block;
+  color: #b2f5ce;
+  font-weight: 650;
+}
+
 .translation__hint {
   flex: none;
   min-width: 92px;
@@ -825,11 +839,11 @@
     column-gap: 6px;
   }
 
-  .translation:has(.translation__hint) .translation__prompt {
+  .translation--typing:has(.translation__hint) .translation__prompt {
     grid-column: 1 / -1;
   }
 
-  .translation:has(.translation__hint) .translation__controls {
+  .translation--typing:has(.translation__hint) .translation__controls {
     grid-column: 1;
     grid-row: 2;
     grid-template-columns: minmax(0, 1fr) 62px;
@@ -851,5 +865,15 @@
     grid-row: 2;
     min-width: 72px;
     padding-inline: 5px;
+  }
+
+  .translation--choice:has(.translation__hint) .choice-answers {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .translation--choice .translation__hint {
+    grid-row: 1;
+    margin-bottom: 4px;
   }
 }

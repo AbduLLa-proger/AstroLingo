@@ -6,6 +6,7 @@ import {
   type WordSection,
 } from "../data/words";
 import { GAME_MODES, MAX_WAVE, type Difficulty, type GameMode } from "../game/config/difficulty";
+import { ANSWER_METHOD_OPTIONS, ANSWER_METHODS, type AnswerMethod } from "../game/config/answerMethod";
 import { GAMEPLAY_MODES, getBestScoreKey, type GameplayMode } from "../game/config/gameplay";
 import "./StartMenu.css";
 
@@ -15,6 +16,8 @@ interface StartMenuProps {
   topic: WordSection;
   level: EnglishLevelFilter;
   difficulty: Difficulty;
+  answerMethod: AnswerMethod;
+  choiceAvailable: boolean;
   progress: { learned: number; total: number };
   bestScores: Readonly<Record<string, number>>;
   runOptions: ReactNode;
@@ -22,6 +25,7 @@ interface StartMenuProps {
   onObjectiveChange: (objective: GameMode) => void;
   onTopicChange: (topic: WordSection) => void;
   onLevelChange: (level: EnglishLevelFilter) => void;
+  onAnswerMethodChange: (answerMethod: AnswerMethod) => void;
   onStart: () => void;
 }
 
@@ -103,9 +107,10 @@ const ObjectiveChoices = memo(function ObjectiveChoices({
   gameplay,
   objective,
   difficulty,
+  answerMethod,
   bestScores,
   onObjectiveChange,
-}: Pick<StartMenuProps, "gameplay" | "objective" | "difficulty" | "bestScores" | "onObjectiveChange">) {
+}: Pick<StartMenuProps, "gameplay" | "objective" | "difficulty" | "answerMethod" | "bestScores" | "onObjectiveChange">) {
   return (
     <fieldset className="start-menu__group" aria-describedby="start-objective-description">
       <legend>Objective</legend>
@@ -124,7 +129,7 @@ const ObjectiveChoices = memo(function ObjectiveChoices({
             />
             <strong id={`start-objective-${option}`}>{GAME_MODES[option]}</strong>
             <span className="start-menu__record" id={`start-best-${option}`}>
-              Best <b>{bestScores[getBestScoreKey(option, gameplay, difficulty)].toLocaleString("en-US")}</b>
+              Best <b>{bestScores[getBestScoreKey(option, gameplay, difficulty, answerMethod)].toLocaleString("en-US")}</b>
             </span>
           </label>
         ))}
@@ -196,6 +201,8 @@ export const StartMenu = ({
   topic,
   level,
   difficulty,
+  answerMethod,
+  choiceAvailable,
   progress,
   bestScores,
   runOptions,
@@ -203,6 +210,7 @@ export const StartMenu = ({
   onObjectiveChange,
   onTopicChange,
   onLevelChange,
+  onAnswerMethodChange,
   onStart,
 }: StartMenuProps) => (
   <div className="start-screen">
@@ -210,7 +218,7 @@ export const StartMenu = ({
       className="start-menu"
       onSubmit={(event) => {
         event.preventDefault();
-        if (progress.total > 0) onStart();
+        if (progress.total > 0 && choiceAvailable) onStart();
       }}
     >
       <div className="start-menu__body">
@@ -225,9 +233,35 @@ export const StartMenu = ({
           gameplay={gameplay}
           objective={objective}
           difficulty={difficulty}
+          answerMethod={answerMethod}
           bestScores={bestScores}
           onObjectiveChange={onObjectiveChange}
         />
+
+        <fieldset className="start-menu__group">
+          <legend>Answer Method</legend>
+          <div className="start-menu__objectives">
+            {ANSWER_METHOD_OPTIONS.map((method) => {
+              const { label, description } = ANSWER_METHODS[method];
+              return (
+                <label className="start-menu__objective" key={method}>
+                  <input
+                    className="start-menu__choice-input"
+                    type="radio"
+                    name="answer-method"
+                    value={method}
+                    checked={answerMethod === method}
+                    onChange={() => onAnswerMethodChange(method)}
+                    aria-labelledby={`answer-method-${method}`}
+                    aria-describedby={`answer-method-description-${method}`}
+                  />
+                  <strong id={`answer-method-${method}`}>{label}</strong>
+                  <span className="start-menu__record" id={`answer-method-description-${method}`}>{description}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         <TopicChoices topic={topic} onTopicChange={onTopicChange} />
 
@@ -242,7 +276,8 @@ export const StartMenu = ({
             ? `${progress.learned} of ${progress.total} translated`
             : "No words for this topic and level."}
         </p>
-        <button className="start-menu__start" type="submit" disabled={progress.total === 0}>
+        {!choiceAvailable && <p role="status">This selection has too few distinct answers for Multiple Choice.</p>}
+        <button className="start-menu__start" type="submit" disabled={progress.total === 0 || !choiceAvailable}>
           Start
         </button>
       </footer>

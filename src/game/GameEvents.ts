@@ -1,5 +1,6 @@
 import type { Difficulty } from "./config/difficulty";
 import type { GameplayMode } from "./config/gameplay";
+import type { QuestionIdentity } from "./utils/answerSubmission";
 
 type GameEvent = keyof GameEventMap;
 
@@ -44,6 +45,8 @@ export interface GameEventMap {
   "asteroid-hit": RunEvent & { asteroidId: number };
   "hint-used": RunEvent;
   "hint-recharge": RunEvent & { secondsRemaining: number };
+  "answer-feedback-start": QuestionIdentity;
+  "answer-feedback-complete": QuestionIdentity;
   "end-run": RunEvent;
   "restart-game": RunConfig;
   "pause-changed": boolean;

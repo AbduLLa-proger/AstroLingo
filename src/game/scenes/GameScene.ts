@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
 import { getAsteroidDuration } from "../config/difficulty";
+import { WRONG_ANSWER_FEEDBACK_MS } from "../config/answerMethod";
 import { getSurvivalTiming, HINT_RECHARGE_SECONDS } from "../config/gameplay";
 import { ASTEROID_TEXTURES, AsteroidManager } from "../asteroids/AsteroidManager";
 import { GameEvents, type GameEventMap, type RunConfig, type ShotRequest } from "../GameEvents";
@@ -22,6 +23,7 @@ export class GameScene extends Phaser.Scene {
   private nearStars?: Phaser.GameObjects.Container;
   private asteroids?: AsteroidManager;
   private hintRechargeTimer?: Phaser.Time.TimerEvent;
+  private completedAnswerFeedback?: GameEventMap["answer-feedback-complete"];
   private permanentObjects = new Set<Phaser.GameObjects.GameObject>();
   private config: RunConfig;
   private currentWave = 1;
@@ -239,6 +241,7 @@ export class GameScene extends Phaser.Scene {
     this.time.removeAllEvents();
     this.time.clearPendingEvents();
     this.hintRechargeTimer = undefined;
+    this.completedAnswerFeedback = undefined;
     this.tweens.killAll();
     for (const object of [...this.children.getChildren()]) {
       if (!this.permanentObjects.has(object)) object.destroy();
@@ -248,6 +251,14 @@ export class GameScene extends Phaser.Scene {
   private readonly handleRestart = (config: RunConfig) => {
     this.endRun(this.config);
     this.scene.restart(config);
+  };
+
+  private readonly handleAnswerFeedback = (question: GameEventMap["answer-feedback-start"]) => {
+    if (question.runId !== this.config.runId || this.phase !== "playing") return;
+
+    this.time.delayedCall(WRONG_ANSWER_FEEDBACK_MS, () => {
+      this.completedAnswerFeedback = question;
+    });
   };
 
   private readonly handleHintUsed = ({ runId }: GameEventMap["hint-used"]) => {
@@ -495,6 +506,7 @@ export class GameScene extends Phaser.Scene {
 
     const removeShotHandler = GameEvents.registerShotHandler(this.acceptShot);
     GameEvents.on("hint-used", this.handleHintUsed);
+    GameEvents.on("answer-feedback-start", this.handleAnswerFeedback);
     GameEvents.on("end-run", this.endRun);
     GameEvents.on("restart-game", this.handleRestart);
     GameEvents.on("pause-changed", this.handlePauseChanged);
@@ -507,12 +519,14 @@ export class GameScene extends Phaser.Scene {
     const cleanup = () => {
       removeShotHandler();
       GameEvents.off("hint-used", this.handleHintUsed);
+      GameEvents.off("answer-feedback-start", this.handleAnswerFeedback);
       GameEvents.off("end-run", this.endRun);
       GameEvents.off("restart-game", this.handleRestart);
       GameEvents.off("pause-changed", this.handlePauseChanged);
       this.asteroids?.destroy();
       this.asteroids = undefined;
       this.hintRechargeTimer = undefined;
+      this.completedAnswerFeedback = undefined;
       this.permanentObjects.clear();
       this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
       this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
@@ -524,6 +538,13 @@ export class GameScene extends Phaser.Scene {
 
   update() {
     this.asteroids?.updateIndicator();
+
+    // The clock and flight tweens update before Scene.update. Resolve a same-frame impact first.
+    if (this.completedAnswerFeedback) {
+      const question = this.completedAnswerFeedback;
+      this.completedAnswerFeedback = undefined;
+      GameEvents.emit("answer-feedback-complete", question);
+    }
   }
 
   private createShip() {

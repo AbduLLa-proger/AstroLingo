@@ -19,6 +19,8 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 
 ### Vocabulary and web interface
 
+- Typing and Multiple Choice work with either gameplay option and objective. Compact screens and mobile Telegram default to Multiple Choice. The game saves an explicit choice and keeps personal bests separate by answer method. Existing Typing records retain their keys. [Game app](src/App.tsx) · [Start menu](src/components/StartMenu.tsx) · [Record keys](src/game/config/gameplay.ts)
+- Multiple Choice presents four unique translations with touch controls and optional number keys. A wrong choice reveals the answer for 400 ms of play and advances the question while asteroids continue moving. The collision path and feedback timer coordinate to advance the question once. [Answer panel](src/components/MultipleChoiceAnswers.tsx) · [Answer generation](src/game/utils/generateAnswerOptions.ts) · [Tests](tests/multipleChoice.test.mjs)
 - 302 Russian-to-English prompts across 13 topics, including 25 prompts each in **Vegetables** and **Computers**. The menu supports each topic and an **All words** pool. Prompts have a single-word primary answer, and some accept additional translations. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
 - **English level** filters the selected topic by A1–C2 and applies to progress, missed-word practice, and each vocabulary cycle. Every level has enough prompts for a Mission in **All words**. Empty topic and level combinations receive a message in the menu. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
 - Shuffled vocabulary cycles, Classic missed-word feedback, and a retry that prioritizes unresolved words from the most recent run. Survival adds the unresolved prompt to review when the run ends in defeat. [Word queue](src/game/utils/wordOrder.ts) · [Game app](src/App.tsx)
@@ -37,6 +39,7 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 - [x] Review Samsung Galaxy S22 Ultra screenshots of a Survival run with the Android keyboard open and the defeat screen. The keyboard left a narrow playfield, and the retry settings displaced some of the results.
 - [x] On short screens, place **Hint** beside **Fire** and fill the side space with the existing background art. At 390 × 388 CSS pixels in Chrome emulation, the playfield grew from 184 to 212 CSS pixels in height. Collapse retry options under **Change settings** so the score, missed words, and main actions have more space. [Game app](src/App.tsx) · [Layout styles](src/App.css)
 - [x] Record a desktop Chrome emulation baseline for the menu and Survival and compare resource counts after repeated restarts.
+- [x] Verify Typing on desktop and Multiple Choice at 320 × 340 CSS pixels in Chrome. Exercise all four gameplay and objective combinations, pause and restart during answer feedback, an impact during feedback, and single-word retry.
 - [ ] Repeat the checks on physical Android and iOS devices. Verify the native keyboard, safe areas, rotation, focus, menu response, and Survival frame times with multiple asteroids.
 
 #### Performance before the main menu refresh
@@ -69,7 +72,8 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 
 - [x] Add a platform adapter for Telegram. It requests the expanded view, combines the native viewport and safe areas with the browser's visible area, handles Back, and pauses when Telegram becomes inactive. [Telegram bridge](src/platform/telegram.ts) · [Platform hook](src/platform/useGamePlatform.ts)
 - [x] Verify browser startup and simulate Telegram launch, resizing, keyboard, Back, and minimizing in Chrome. Check all four objective and gameplay combinations and the fallback for older clients.
-- [ ] Configure a bot with an HTTPS test build and verify Mission, Endless, Classic, and Survival in the Telegram WebView on Android and iOS. Check keyboard fit with native viewport and safe-area values, and adjust the Phaser layout if the playfield is too narrow.
+- [x] Simulate an Android Telegram launch in Chrome. Check default selection, safe areas, and paused answer feedback while the Mini App is hidden.
+- [ ] Verify Mission, Endless, Classic, and Survival with the updated build in the native Telegram WebView on Android and iOS. Check that the four choices fit without a keyboard, Typing fits with the keyboard open, and both respect the native safe-area values.
 
 ## Planned
 

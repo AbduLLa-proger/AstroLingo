@@ -28,7 +28,7 @@ export const WORD_SECTIONS = {
       { id: "kettle", level: "B1", source: "чайник", translation: "kettle", alternatives: ["tea kettle"] },
       { id: "refrigerator", level: "A2", source: "холодильник", translation: "refrigerator", alternatives: ["fridge"] },
       { id: "bowl", level: "A2", source: "миска", translation: "bowl" },
-      { id: "glass", level: "A1", source: "стакан", translation: "glass", alternatives: ["tumbler"] },
+      { id: "glass", level: "A1", source: "стакан", translation: "glass", alternatives: ["tumbler", "cup"] },
       { id: "ladle", level: "B2", source: "половник", translation: "ladle" },
       { id: "whisk", level: "B2", source: "венчик", translation: "whisk" },
       { id: "sieve", level: "C1", source: "сито", translation: "sieve", alternatives: ["strainer"] },
@@ -433,7 +433,7 @@ export const getWordIndexes = (section: WordSection, level: EnglishLevelFilter =
       : [],
   );
 
-const normalizeTranslation = (value: string) =>
+export const normalizeTranslation = (value: string) =>
   value.trim().toLowerCase().replace(/\s+/g, " ");
 
 export const isCorrectTranslation = (word: TranslationWord, answer: string) => {

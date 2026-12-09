@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { TelegramConnection } from "./telegram";
 
 interface GamePlatformOptions {
@@ -16,6 +16,7 @@ const mayBeTelegram = () =>
 
 export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOptions) => {
   const telegram = useRef<TelegramConnection | undefined>(undefined);
+  const [isMobileTelegram, setIsMobileTelegram] = useState(false);
   const handleBack = useEffectEvent(onBack);
   const handleHidden = useEffectEvent(onHidden);
   const configureBack = useEffectEvent((connection: TelegramConnection) => {
@@ -70,6 +71,7 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
         }
 
         telegram.current = connection;
+        setIsMobileTelegram(connection.isMobile);
         configureBack(connection);
         syncViewportHeight();
         if (!connection.isActive()) handleHidden();
@@ -94,5 +96,5 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
     telegram.current?.setBackVisible(canGoBack);
   }, [canGoBack]);
 
-  return () => !document.hidden && (telegram.current?.isActive() ?? true);
+  return { isMobileTelegram, canPlay: () => !document.hidden && (telegram.current?.isActive() ?? true) };
 };

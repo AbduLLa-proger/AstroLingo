@@ -18,6 +18,7 @@ interface TelegramCallbacks {
 }
 
 export interface TelegramConnection {
+  isMobile: boolean;
   setBackVisible: (visible: boolean) => void;
   getViewportHeight: () => number | undefined;
   isActive: () => boolean;
@@ -35,6 +36,7 @@ export const connectTelegram = async (
 
   const launchParams = retrieveLaunchParams();
   const version = launchParams.tgWebAppVersion;
+  const isMobile = ["android", "android_x", "ios"].includes(launchParams.tgWebAppPlatform);
   const disposeSdk = init({ acceptCustomStyles: false, launchParams });
   const rootStyle = document.documentElement.style;
   const supportsBack = supports("web_app_setup_back_button", version);
@@ -102,5 +104,5 @@ export const connectTelegram = async (
     throw error;
   }
 
-  return { setBackVisible, getViewportHeight: () => viewportHeight, isActive: () => active, dispose };
+  return { isMobile, setBackVisible, getViewportHeight: () => viewportHeight, isActive: () => active, dispose };
 };

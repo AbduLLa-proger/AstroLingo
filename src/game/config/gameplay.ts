@@ -1,4 +1,5 @@
 import { DIFFICULTIES, type Difficulty, type GameMode } from "./difficulty.ts";
+import type { AnswerMethod } from "./answerMethod.ts";
 
 export const GAMEPLAY_MODES = {
   classic: "Classic",
@@ -27,7 +28,12 @@ export const getBestScoreKey = (
   objective: GameMode,
   gameplay: GameplayMode,
   difficulty: Difficulty,
+  answerMethod: AnswerMethod = "typing",
 ) => {
+  if (answerMethod === "multiple-choice") {
+    return `${BEST_SCORE_KEY}.multiple-choice.${gameplay}.${objective}.${difficulty}`;
+  }
+
   if (gameplay === "survival") {
     return `${BEST_SCORE_KEY}.survival.${objective}.${difficulty}`;
   }
