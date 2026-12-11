@@ -4,9 +4,11 @@ import {
   on,
   postEvent,
   retrieveLaunchParams,
+  retrieveRawInitData,
   supports,
   type SafeAreaInsets,
 } from "@telegram-apps/sdk-react";
+import { startTelegramSession } from "./telegramSession";
 
 const sides = ["top", "right", "bottom", "left"] as const;
 const emptyInsets: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -104,5 +106,6 @@ export const connectTelegram = async (
     throw error;
   }
 
+  void startTelegramSession(retrieveRawInitData, window.location.protocol, signal);
   return { isMobile, setBackVisible, getViewportHeight: () => viewportHeight, isActive: () => active, dispose };
 };

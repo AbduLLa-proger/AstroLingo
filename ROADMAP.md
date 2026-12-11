@@ -4,6 +4,11 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 
 ## Completed
 
+### Architecture
+
+- Defined account validation, device-local fallback, storage boundaries, and merge rules for cross-device progress. [Cross-device progress design](docs/progress-sync.md)
+- Implemented server-side Telegram launch validation and a one-hour, encrypted session cookie. Background sign-in preserves local play. Added tests for invalid signatures, expired launch data, missing secrets, rejected origins, and tampered sessions. [Session endpoint](api/session/telegram.ts) · [Authorization tests](tests/telegramAuth.test.mjs)
+
 ### Gameplay
 
 - Independent Mission and Endless objectives and Classic and Survival gameplay settings. Both gameplay options keep the three-life limit. [Game app](src/App.tsx) · [Gameplay configuration](src/game/config/gameplay.ts)
@@ -73,17 +78,25 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 - [x] Add a platform adapter for Telegram. It requests the expanded view, combines the native viewport and safe areas with the browser's visible area, handles Back, and pauses when Telegram becomes inactive. [Telegram bridge](src/platform/telegram.ts) · [Platform hook](src/platform/useGamePlatform.ts)
 - [x] Verify browser startup and simulate Telegram launch, resizing, keyboard, Back, and minimizing in Chrome. Check all four objective and gameplay combinations and the fallback for older clients.
 - [x] Simulate an Android Telegram launch in Chrome. Check default selection, safe areas, and paused answer feedback while the Mini App is hidden.
+- [x] Publish Multiple Choice to the production Mini App URL. The maintainer confirmed the updated game works. [Production release](https://github.com/AbduLLa-proger/AstroLingo/commit/04c3fc9cb9b58c2d6e007d69aa87176ca68f722b)
+- [x] Verify in Chromium that a simulated Telegram launch establishes a session, a regular browser launch sends no authorization request, and a failed request leaves gameplay and local progress available.
 - [ ] Verify Mission, Endless, Classic, and Survival with the updated build in the native Telegram WebView on Android and iOS. Check that the four choices fit without a keyboard, Typing fits with the keyboard open, and both respect the native safe-area values.
+- [ ] Configure server secrets for the authorization deployment. Verify cookie storage and guest fallback in native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
 
 ## Planned
 
-- [ ] Define the account and storage boundaries for cross-device progress, including server-side validation of Telegram launch data.
+- [ ] Persist learned vocabulary and personal bests on the server, then wire up guest import and cross-device synchronization. Verify the same account on Android and iOS. [Storage and merge rules](docs/progress-sync.md#storage-and-merge-rules)
 
 ## Future
 
-- [ ] **Profile and synced progress.** Add player profiles and persist vocabulary progress and records across devices once account support is in place.
+- [ ] **Profile.** Add a player profile using the account and progress data.
 - [ ] **Daily Challenge.** Provide a shared daily vocabulary pool and consistent rules for comparable runs.
 - [ ] **Leaderboard.** Add rankings keyed to comparable game objectives, gameplay settings, and challenge rules.
 - [ ] **Achievements.** Recognize learning milestones and gameplay accomplishments.
 - [ ] **Settings.** Add sound controls and gameplay preferences, then store them with the appropriate local or synced scope.
 - [ ] **Telegram Stars.** Evaluate optional monetization after the Mini App and account flows are established. Define purchase fulfillment and recovery before enabling paid features.
+
+### Visual updates after the cross-device milestones
+
+- [ ] **Rounder asteroids.** Create rounder silhouettes for the existing sprite variants. Keep their crater detail and check target readability in a busy Survival wave. Preserve the current flight, impact timing, and texture budget for mobile.
+- [ ] **Ship selection.** Add a cosmetic ship selector to the start menu and remember the choice on the device. Keep the current ship as the default. Use the selected texture for each run, with consistent collision timing and a laser origin that fits each sprite. Check that the selector and the additional artwork fit the mobile startup budget.

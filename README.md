@@ -30,7 +30,7 @@ An explicit selection is saved in the browser and applies to both objectives and
 
 ## Getting started
 
-Use Node.js 24 and Yarn 4.
+Use Node.js 24 and Yarn 4.18.0.
 
 ```bash
 yarn install
@@ -43,7 +43,7 @@ The development server runs at [http://localhost:3100](http://localhost:3100) by
 | --- | --- |
 | `yarn typecheck` | Check TypeScript without building a bundle |
 | `yarn lint` | Run ESLint |
-| `yarn test` | Run gameplay and vocabulary progress tests |
+| `yarn test` | Run gameplay, vocabulary progress, and Telegram authorization tests |
 | `yarn build` | Check TypeScript and create the production bundle in `dist/` |
 | `yarn preview` | Serve the production bundle locally after a build |
 
@@ -54,7 +54,8 @@ AstroLingo uses React and TypeScript for the interface, Phaser for the game scen
 | Area | Responsibility |
 | --- | --- |
 | [React app](src/App.tsx) | Owns the menu, run settings, answer controls and validation, word queue, score, lives, wave state, and results. Stores personal bests and vocabulary progress in browser storage. |
-| [Platform adapter](src/platform/useGamePlatform.ts) | Sizes the game for the visible area and connects to the Telegram bridge for Mini App launches. Routes native Back and visibility events to React. |
+| [Platform adapter](src/platform/useGamePlatform.ts) | Sizes the game for the visible area and connects to the Telegram bridge for Mini App launches. Routes native Back and visibility events to React and starts a background authorization request in Telegram. |
+| [Telegram session function](api/session/telegram.ts) | Verifies signed Telegram launch data on the server and issues a short-lived cookie for future account-scoped requests. |
 | [Phaser host](src/game/PhaserGame.tsx) | Lazily mounts the game, loads fonts before scene creation, and destroys the game on unmount. |
 | [Phaser scene](src/game/scenes/GameScene.ts) | Owns world coordinates, asteroid movement and impacts, scene timing, and visual effects for the ship, laser, and background. |
 | [Asteroid manager](src/game/asteroids/AsteroidManager.ts) | Shares spawn, flight, targeting, and cleanup logic across Classic and Survival. |
@@ -65,10 +66,25 @@ React validates answers and asks Phaser to reserve a target before awarding poin
 
 ## Roadmap
 
-The next milestones are validating both answer methods on physical mobile devices and planning cross-device progress. Later work includes Daily Challenge and community features. See the [project roadmap](ROADMAP.md) for status and sequencing.
+The next milestones are validating the Mini App on physical mobile devices and implementing cross-device progress. Later work includes Daily Challenge and community features. See the [project roadmap](ROADMAP.md) for status and sequencing.
 
 ### Telegram Mini App
 
 AstroLingo can start as a browser game or connect to Telegram as a Mini App. In Telegram it requests the expanded view, accounts for Telegram's safe-area and viewport updates, and pauses when minimized. Back opens the pause menu during a run and returns to the main menu from pause or results. [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)
 
 To test on a phone, run `yarn build`, serve `dist/` at the root of an HTTPS URL, and configure that URL as a Mini App for your bot in BotFather. Open the Mini App from the bot and check the four-answer layout in Multiple Choice and the keyboard layout in Typing. [Telegram launch options](https://core.telegram.org/bots/webapps#implementing-mini-apps) · [HTTPS URL requirement](https://core.telegram.org/bots/api#webappinfo)
+
+#### Configure Telegram authorization on Vercel
+
+1. Open the AstroLingo project in Vercel and go to **Settings → Environment Variables**.
+2. Add `TELEGRAM_BOT_TOKEN` as a **Secret** for **Production**. Use the token from BotFather for the bot that opens the production Mini App.
+3. Generate a separate session secret with the command below. Add the resulting 64 hexadecimal characters as `ASTROLINGO_SESSION_SECRET`, also as a **Secret** for **Production**. The [environment template](.env.example) lists both server variable names.
+
+   ```bash
+   node -p "require('node:crypto').randomBytes(32).toString('hex')"
+   ```
+
+4. Deploy the revision containing the session endpoint after saving both values. Use a test bot and a separate session secret if you enable authorization on a Preview deployment. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables) · [Secret variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
+5. Open the deployed HTTPS URL from the bot. A successful `POST /api/session/telegram` returns `204` and sets a one-hour session cookie. `GET /api/session/telegram` returns `204` with a valid cookie and `401` without one. The game remains playable and keeps local progress whenever authorization is unavailable. [Account and session design](docs/progress-sync.md#account-and-session)
+
+For the `POST`, `401` indicates rejected launch data and `503` indicates missing server variables or an invalid session secret. If an HTTPS launch returns `403`, check the request origin and whether the deployment exposes Vercel's system environment variables. The function uses the `VERCEL` runtime marker when HTTPS is terminated at the platform proxy. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables#enable-system-environment-variables)
