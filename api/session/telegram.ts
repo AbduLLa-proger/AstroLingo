@@ -1,5 +1,5 @@
-import { expiredSessionCookie, getSessionKey, isSameOriginWrite, issueSessionCookie, readTelegramSession } from "../../server/auth/session.ts";
-import { validateTelegramInitData } from "../../server/auth/telegramInitData.ts";
+import { expiredSessionCookie, getSessionKey, isSameOriginWrite, issueSessionCookie, readTelegramSession } from "../../server/auth/session.js";
+import { validateTelegramInitData } from "../../server/auth/telegramInitData.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const nowInSeconds = () => Math.floor(Date.now() / 1000);

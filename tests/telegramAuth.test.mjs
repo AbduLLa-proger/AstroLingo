@@ -1,10 +1,43 @@
 import assert from "node:assert/strict";
 import { createHmac, createSecretKey } from "node:crypto";
-import { test } from "node:test";
-import { GET, POST } from "../api/session/telegram.ts";
-import { issueSessionCookie, readTelegramSession } from "../server/auth/session.ts";
-import { validateTelegramInitData } from "../server/auth/telegramInitData.ts";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import ts from "typescript";
 import { startTelegramSession } from "../src/platform/telegramSession.ts";
+
+// Vercel runs the emitted JavaScript. An isolated directory prevents Node 24
+// from loading a leftover .ts import from the source tree during these tests.
+const rootDir = fileURLToPath(new URL("../", import.meta.url));
+const outDir = await mkdtemp(join(tmpdir(), "astrolingo-server-test-"));
+after(() => rm(outDir, { recursive: true, force: true }));
+
+const config = ts.getParsedCommandLineOfConfigFile(join(rootDir, "tsconfig.json"), {}, {
+  ...ts.sys,
+  onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+    assert.fail(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+  },
+});
+assert.ok(config);
+const program = ts.createProgram([join(rootDir, "api", "session", "telegram.ts")], {
+  target: ts.ScriptTarget.ES2021,
+  module: ts.ModuleKind.NodeNext,
+  moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  ...config.options,
+  rootDir,
+  outDir,
+  noEmitOnError: true,
+});
+const result = program.emit();
+assert.equal(result.emitSkipped, false, result.diagnostics
+  .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")).join("\n"));
+await writeFile(join(outDir, "package.json"), JSON.stringify({ type: "module" }));
+
+const { GET, POST } = await import(pathToFileURL(join(outDir, "api", "session", "telegram.js")).href);
+const { issueSessionCookie, readTelegramSession } = await import(pathToFileURL(join(outDir, "server", "auth", "session.js")).href);
+const { validateTelegramInitData } = await import(pathToFileURL(join(outDir, "server", "auth", "telegramInitData.js")).href);
 
 const BOT_TOKEN = "synthetic-bot-token-for-tests";
 const SESSION_SECRET = "31".repeat(32);

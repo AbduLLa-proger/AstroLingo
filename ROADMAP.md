@@ -8,6 +8,7 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 
 - Defined account validation, device-local fallback, storage boundaries, and merge rules for cross-device progress. [Cross-device progress design](docs/progress-sync.md)
 - Implemented server-side Telegram launch validation and a one-hour, encrypted session cookie. Background sign-in preserves local play. Added tests for invalid signatures, expired launch data, missing secrets, rejected origins, and tampered sessions. [Session endpoint](api/session/telegram.ts) · [Authorization tests](tests/telegramAuth.test.mjs)
+- Authorization tests now load the emitted Node.js ESM files in an isolated directory. This catches runtime import paths that refer to TypeScript sources absent from the Vercel Function. [Authorization tests](tests/telegramAuth.test.mjs)
 
 ### Gameplay
 
@@ -81,7 +82,9 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 - [x] Publish Multiple Choice to the production Mini App URL. The maintainer confirmed the updated game works. [Production release](https://github.com/AbduLLa-proger/AstroLingo/commit/04c3fc9cb9b58c2d6e007d69aa87176ca68f722b)
 - [x] Verify in Chromium that a simulated Telegram launch establishes a session, a regular browser launch sends no authorization request, and a failed request leaves gameplay and local progress available.
 - [ ] Verify Mission, Endless, Classic, and Survival with the updated build in the native Telegram WebView on Android and iOS. Check that the four choices fit without a keyboard, Typing fits with the keyboard open, and both respect the native safe-area values.
-- [ ] Configure server secrets for the authorization deployment. Verify cookie storage and guest fallback in native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
+- [x] Configure the server secrets in Production and publish the authorization function. The first native check exposed a module-loading error in the hosted function.
+- [x] Reproduce the module-loading failure with the production deployment's Vercel Node builder. Build the correction with the same builder and verify signed login, session reuse, and rejection of a modified Telegram ID using the packaged JavaScript.
+- [ ] Deploy the ESM import fix and verify session creation, cookie storage, and guest fallback in native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
 
 ## Planned
 
