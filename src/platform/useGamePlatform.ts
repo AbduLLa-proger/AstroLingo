@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { supportsTyping } from "../game/config/answerMethod";
 import type { TelegramConnection } from "./telegram";
 
 interface GamePlatformOptions {
@@ -8,6 +9,15 @@ interface GamePlatformOptions {
 }
 
 const telegramLaunchPattern = /[?#&]tgWebAppVersion=/;
+const touchFirstQuery = "(pointer: coarse)";
+
+const readTypingAvailability = (touchFirst: boolean, connection?: TelegramConnection) => {
+  const insets = connection?.getSafeAreaInsets();
+  const width = window.innerWidth - (insets?.left ?? 0) - (insets?.right ?? 0);
+  const height = Math.min(window.innerHeight, connection?.getViewportHeight() ?? window.innerHeight)
+    - (insets?.top ?? 0) - (insets?.bottom ?? 0);
+  return supportsTyping(width, height, touchFirst);
+};
 
 const mayBeTelegram = () =>
   "TelegramWebviewProxy" in window
@@ -17,6 +27,7 @@ const mayBeTelegram = () =>
 export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOptions) => {
   const telegram = useRef<TelegramConnection | undefined>(undefined);
   const [isMobileTelegram, setIsMobileTelegram] = useState(false);
+  const [typingAvailable, setTypingAvailable] = useState(() => readTypingAvailability(window.matchMedia(touchFirstQuery).matches));
   const handleBack = useEffectEvent(onBack);
   const handleHidden = useEffectEvent(onHidden);
   const configureBack = useEffectEvent((connection: TelegramConnection) => {
@@ -26,10 +37,12 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
   useEffect(() => {
     const disconnect = new AbortController();
     const viewport = window.visualViewport;
+    const touchFirst = window.matchMedia(touchFirstQuery);
     const rootStyle = document.documentElement.style;
     let animationFrame: number | undefined;
 
     const syncViewportHeight = () => {
+      setTypingAvailable(readTypingAvailability(touchFirst.matches, telegram.current));
       if (viewport && viewport.scale !== 1) {
         rootStyle.removeProperty("--game-viewport-height");
         return;
@@ -55,6 +68,7 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
     handleVisibilityChange();
     viewport?.addEventListener("resize", scheduleViewportSync);
     window.addEventListener("resize", scheduleViewportSync);
+    touchFirst.addEventListener("change", scheduleViewportSync);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     if (mayBeTelegram()) {
@@ -84,6 +98,7 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
       disconnect.abort();
       viewport?.removeEventListener("resize", scheduleViewportSync);
       window.removeEventListener("resize", scheduleViewportSync);
+      touchFirst.removeEventListener("change", scheduleViewportSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
       rootStyle.removeProperty("--game-viewport-height");
@@ -96,5 +111,10 @@ export const useGamePlatform = ({ canGoBack, onBack, onHidden }: GamePlatformOpt
     telegram.current?.setBackVisible(canGoBack);
   }, [canGoBack]);
 
-  return { isMobileTelegram, canPlay: () => !document.hidden && (telegram.current?.isActive() ?? true) };
+  return {
+    isMobileTelegram,
+    typingAvailable,
+    canStartTyping: () => readTypingAvailability(window.matchMedia(touchFirstQuery).matches, telegram.current),
+    canPlay: () => !document.hidden && (telegram.current?.isActive() ?? true),
+  };
 };

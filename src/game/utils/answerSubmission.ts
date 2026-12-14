@@ -21,6 +21,12 @@ export const canSubmitAnswer = (current: AnswerAvailability, submitted: Question
   current.phase === "playing" && current.hasTarget && !paused && !current.wrongChoice &&
   isSameQuestion(current, submitted);
 
+export const getWrongChoiceForCompletion = (current: AnswerAvailability, completed: QuestionIdentity) => {
+  if (current.phase !== "playing" || !isSameQuestion(current, completed) ||
+    current.wrongChoice?.phase === "waiting-for-impact") return undefined;
+  return current.wrongChoice;
+};
+
 export const advanceWrongChoice = (
   feedback: WrongChoiceFeedback,
   event: "impact" | "feedback-complete",

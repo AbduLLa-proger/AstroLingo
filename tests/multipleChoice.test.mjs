@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WORDS, isCorrectTranslation, normalizeTranslation } from "../src/data/words.ts";
-import { getDefaultAnswerMethod } from "../src/game/config/answerMethod.ts";
+import { getEffectiveHints, MULTIPLE_CHOICE_INCORRECT_FEEDBACK_MS, resolveAnswerMethod, supportsTyping } from "../src/game/config/answerMethod.ts";
 import { getBestScoreKey } from "../src/game/config/gameplay.ts";
-import { advanceWrongChoice, canSubmitAnswer } from "../src/game/utils/answerSubmission.ts";
+import { advanceWrongChoice, canSubmitAnswer, getWrongChoiceForCompletion } from "../src/game/utils/answerSubmission.ts";
 import { canGenerateAnswerOptions, generateAnswerOptions } from "../src/game/utils/generateAnswerOptions.ts";
 
 const makeWord = (translation, section = "vegetables", level = "A2") => ({
@@ -76,11 +76,49 @@ test("an impact and feedback expiry advance at most once, and a single prompt wa
   assert.equal(advanceWrongChoice(impactDuringReveal, "feedback-complete", false), undefined);
 });
 
-test("the default follows the launch environment and choice records have their own keys", () => {
-  assert.equal(getDefaultAnswerMethod(false, false), "typing");
-  assert.equal(getDefaultAnswerMethod(true, false), "multiple-choice");
-  assert.equal(getDefaultAnswerMethod(false, true), "multiple-choice");
+test("wrong-choice feedback lasts 1200 ms and stale, finished and repeated callbacks are ignored", () => {
+  assert.equal(MULTIPLE_CHOICE_INCORRECT_FEEDBACK_MS, 1200);
+  const question = { runId: 8, questionId: 4 };
+  const wrongChoice = { option: "pear", phase: "revealing" };
+  const runAfterImpact = { ...question, phase: "playing", hasTarget: false, wrongChoice };
+  assert.equal(getWrongChoiceForCompletion(runAfterImpact, question), wrongChoice);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, runId: 9 }, question), undefined);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, questionId: 5 }, question), undefined);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, phase: "defeat" }, question), undefined);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, phase: "resolving" }, question), undefined);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, wrongChoice: undefined }, question), undefined);
+  assert.equal(getWrongChoiceForCompletion({ ...runAfterImpact, wrongChoice: { ...wrongChoice, phase: "waiting-for-impact" } }, question), undefined);
+});
 
+test("Typing requires a wide usable CSS viewport and enough height on touch-first devices", () => {
+  assert.equal(supportsTyping(390, 844, true), false);
+  assert.equal(supportsTyping(844, 390, true), false);
+  assert.equal(supportsTyping(767, 800, false), false);
+  assert.equal(supportsTyping(768, 599, true), false);
+  assert.equal(supportsTyping(768, 600, true), true);
+  assert.equal(supportsTyping(844, 390, false), true);
+});
+
+test("a saved Typing preference falls back on compact screens and is restored on larger screens", () => {
+  const saved = "typing";
+  assert.equal(resolveAnswerMethod(saved, false, false), "multiple-choice");
+  assert.equal(resolveAnswerMethod(saved, true, true), "typing");
+  assert.equal(resolveAnswerMethod(undefined, true, false), "typing");
+  assert.equal(resolveAnswerMethod(undefined, true, true), "multiple-choice");
+  assert.equal(resolveAnswerMethod("multiple-choice", true, false), "multiple-choice");
+});
+
+test("a stored hint preference applies only to Typing and returns when Typing is restored", () => {
+  const savedHintPreference = true;
+  const fallback = resolveAnswerMethod("typing", false, false);
+  const restored = resolveAnswerMethod("typing", true, false);
+  assert.equal(getEffectiveHints(fallback, savedHintPreference), false);
+  assert.equal(getEffectiveHints("multiple-choice", savedHintPreference), false);
+  assert.equal(getEffectiveHints(restored, savedHintPreference), true);
+  assert.equal(getEffectiveHints("typing", false), false);
+});
+
+test("choice records have their own keys", () => {
   const keys = ["typing", "multiple-choice"].flatMap((method) =>
     ["mission", "endless"].flatMap((mode) => ["classic", "survival"].flatMap((gameplay) =>
       ["easy", "normal", "hard"].map((difficulty) => getBestScoreKey(mode, gameplay, difficulty, method)),

@@ -23,6 +23,7 @@ export interface TelegramConnection {
   isMobile: boolean;
   setBackVisible: (visible: boolean) => void;
   getViewportHeight: () => number | undefined;
+  getSafeAreaInsets: () => Readonly<SafeAreaInsets>;
   isActive: () => boolean;
   dispose: () => void;
 }
@@ -47,12 +48,15 @@ export const connectTelegram = async (
   let backVisible: boolean | undefined;
   let systemInsets = emptyInsets;
   let contentInsets = emptyInsets;
+  const safeAreaInsets = { ...emptyInsets };
 
   const updateInsets = () => {
     for (const side of sides) {
       const inset = Math.max(0, systemInsets[side]) + Math.max(0, contentInsets[side]);
+      safeAreaInsets[side] = inset;
       rootStyle.setProperty(`--game-safe-${side}`, `${inset}px`);
     }
+    onViewportChange();
   };
   const unsubscribe = [
     on("back_button_pressed", () => {
@@ -107,5 +111,12 @@ export const connectTelegram = async (
   }
 
   void startTelegramSession(retrieveRawInitData, window.location.protocol, signal);
-  return { isMobile, setBackVisible, getViewportHeight: () => viewportHeight, isActive: () => active, dispose };
+  return {
+    isMobile,
+    setBackVisible,
+    getViewportHeight: () => viewportHeight,
+    getSafeAreaInsets: () => safeAreaInsets,
+    isActive: () => active,
+    dispose,
+  };
 };

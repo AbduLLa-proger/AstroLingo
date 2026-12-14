@@ -40,7 +40,12 @@ import {
   ANSWER_METHOD_OPTIONS,
   ANSWER_METHOD_STORAGE_KEY,
   ANSWER_METHODS,
-  getDefaultAnswerMethod,
+  getEffectiveHints,
+  HINTS_PREFERENCE_STORAGE_KEY,
+  HINTS_UNAVAILABLE_MESSAGE,
+  resolveAnswerMethod,
+  supportsHints,
+  TYPING_UNAVAILABLE_MESSAGE,
   type AnswerMethod,
 } from "./game/config/answerMethod";
 import { GAMEPLAY_MODES, getBestScoreKey, HINT_RECHARGE_SECONDS, STARTING_LIVES, type GameplayMode } from "./game/config/gameplay";
@@ -50,7 +55,7 @@ import { canGenerateAnswerOptions, generateAnswerOptions } from "./game/utils/ge
 import {
   advanceWrongChoice,
   canSubmitAnswer,
-  isSameQuestion,
+  getWrongChoiceForCompletion,
   type QuestionIdentity,
   type WrongChoiceFeedback,
 } from "./game/utils/answerSubmission";
@@ -93,10 +98,14 @@ interface RunState extends RunConfig {
   missedWordIndexes: number[];
 }
 
-type RunSettings = Pick<RunState, "mode" | "gameplay" | "difficulty" | "section" | "level" | "hintsEnabled" | "answerMethod">;
+type RunSettings = Pick<RunState, "mode" | "gameplay" | "difficulty" | "section" | "level"> & {
+  answerMethod?: AnswerMethod;
+  hintPreference: boolean;
+};
 
 const isHintAvailable = (run: RunState) =>
-  run.hintsEnabled && run.phase === "playing" && run.hintRechargeSeconds === 0 && !run.hintVisible && !run.wrongChoice;
+  getEffectiveHints(run.answerMethod, run.hintsEnabled) && run.phase === "playing" &&
+  run.hintRechargeSeconds === 0 && !run.hintVisible;
 
 const difficultyOptions = Object.keys(DIFFICULTIES) as Difficulty[];
 const modeOptions = Object.keys(GAME_MODES) as GameMode[];
@@ -110,6 +119,14 @@ const readAnswerMethod = () => {
     return ANSWER_METHOD_OPTIONS.find((method) => method === saved);
   } catch {
     return undefined;
+  }
+};
+
+const readHintPreference = () => {
+  try {
+    return window.localStorage.getItem(HINTS_PREFERENCE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
   }
 };
 
@@ -161,8 +178,7 @@ export const App = () => {
   const [selectedSection, setSelectedSection] = useState<WordSection>("all");
   const [selectedLevel, setSelectedLevel] = useState<EnglishLevelFilter>("all");
   const [answerMethodPreference, setAnswerMethodPreference] = useState(readAnswerMethod);
-  const [compactScreen] = useState(() => window.matchMedia("(max-width: 640px), (pointer: coarse) and (max-height: 600px)").matches);
-  const [hintsEnabled, setHintsEnabled] = useState(false);
+  const [hintPreference, setHintPreference] = useState(readHintPreference);
   const [translation, setTranslation] = useState("");
   const [bestScores, setBestScores] = useState(readBestScores);
   const [learnedWordIds, setLearnedWordIds] = useState(readLearnedWordIds);
@@ -320,6 +336,7 @@ export const App = () => {
   };
 
   const handleAnswerMethodChange = (method: AnswerMethod) => {
+    if (method === "typing" && !canStartTyping()) return;
     setAnswerMethodPreference(method);
     try {
       window.localStorage.setItem(ANSWER_METHOD_STORAGE_KEY, method);
@@ -328,8 +345,19 @@ export const App = () => {
     }
   };
 
+  const handleHintPreferenceChange = (enabled: boolean) => {
+    if (!supportsHints(selectedAnswerMethod) || !canStartTyping()) return;
+    setHintPreference(enabled);
+    try {
+      window.localStorage.setItem(HINTS_PREFERENCE_STORAGE_KEY, String(enabled));
+    } catch {
+      // The preference still applies in this session if storage is blocked.
+    }
+  };
+
   const startRun = (settings: RunSettings, priorityIndexes: number[] = []) => {
-    const { mode, gameplay, difficulty, section, level, hintsEnabled, answerMethod } = settings;
+    const { mode, gameplay, difficulty, section, level } = settings;
+    const answerMethod = resolveAnswerMethod(settings.answerMethod, canStartTyping(), isMobileTelegram);
     const previous = runRef.current;
 
     const indexes = createRunWordIndexes(
@@ -365,7 +393,7 @@ export const App = () => {
       section,
       level,
       answerMethod,
-      hintsEnabled,
+      hintsEnabled: getEffectiveHints(answerMethod, settings.hintPreference),
       hintRechargeSeconds: 0,
       phase: "countdown",
       hasTarget: false,
@@ -395,8 +423,8 @@ export const App = () => {
       gameplay: selectedGameplay,
       section: nextSection,
       level: nextLevel,
-      hintsEnabled,
-      answerMethod: selectedAnswerMethod,
+      hintPreference,
+      answerMethod: answerMethodPreference ?? previous?.answerMethod,
     }, priorityIndexes);
   };
 
@@ -404,7 +432,7 @@ export const App = () => {
     const current = runRef.current;
     if (!GameEvents.isPaused || !current || current.phase === "victory" || current.phase === "defeat") return;
 
-    startRun(current);
+    startRun({ ...current, hintPreference: current.hintsEnabled });
   };
 
   const handleReturnToMenu = () => {
@@ -428,7 +456,7 @@ export const App = () => {
     setPaused(paused);
   };
 
-  const { canPlay, isMobileTelegram } = useGamePlatform({
+  const { canPlay, canStartTyping, isMobileTelegram, typingAvailable } = useGamePlatform({
     canGoBack: run !== null,
     onBack: () => {
       const current = runRef.current;
@@ -446,8 +474,7 @@ export const App = () => {
     },
   });
 
-  const selectedAnswerMethod = answerMethodPreference ?? run?.answerMethod ??
-    getDefaultAnswerMethod(compactScreen, isMobileTelegram);
+  const selectedAnswerMethod = resolveAnswerMethod(answerMethodPreference ?? run?.answerMethod, typingAvailable, isMobileTelegram);
   const choiceAvailable = useMemo(() => supportsAnswerMethod(
     selectedAnswerMethod, getWordIndexes(selectedSection, selectedLevel),
   ), [selectedAnswerMethod, selectedSection, selectedLevel]);
@@ -501,7 +528,8 @@ export const App = () => {
 
     const handleHintRecharge = ({ runId, secondsRemaining }: GameEventMap["hint-recharge"]) => {
       const current = runRef.current;
-      if (current?.runId !== runId || current.hintRechargeSeconds === 0) return;
+      if (current?.runId !== runId || !getEffectiveHints(current.answerMethod, current.hintsEnabled) ||
+        current.hintRechargeSeconds === 0) return;
 
       publishRun({ ...current, hintRechargeSeconds: secondsRemaining });
     };
@@ -517,10 +545,11 @@ export const App = () => {
 
     const handleAnswerFeedbackComplete = (question: GameEventMap["answer-feedback-complete"]) => {
       const current = runRef.current;
-      if (current?.phase !== "playing" || !isSameQuestion(current, question) ||
-        !current.wrongChoice || current.wrongChoice.phase === "waiting-for-impact") return;
+      if (!current) return;
+      const wrongChoice = getWrongChoiceForCompletion(current, question);
+      if (!wrongChoice) return;
 
-      const feedback = advanceWrongChoice(current.wrongChoice, "feedback-complete", current.hasAnotherWord);
+      const feedback = advanceWrongChoice(wrongChoice, "feedback-complete", current.hasAnotherWord);
       publishRun(feedback
         ? { ...current, wrongChoice: feedback }
         : { ...current, ...nextQuestion(current, getNextWordIndex(current)) });
@@ -693,33 +722,48 @@ export const App = () => {
     </label>
   );
 
+  const hintsAvailable = supportsHints(selectedAnswerMethod);
   const hintPicker = (
     <label className="hint-option">
       <input
         type="checkbox"
         name="hints"
-        checked={hintsEnabled}
-        onChange={(event) => setHintsEnabled(event.target.checked)}
+        checked={getEffectiveHints(selectedAnswerMethod, hintPreference)}
+        disabled={!hintsAvailable}
+        aria-labelledby="hint-preference-label"
+        aria-describedby={hintsAvailable ? undefined : "hint-preference-description"}
+        onChange={(event) => handleHintPreferenceChange(event.target.checked)}
       />
-      Enable hints
+      <span>
+        <span id="hint-preference-label">Enable hints</span>
+        {!hintsAvailable && <small id="hint-preference-description">{HINTS_UNAVAILABLE_MESSAGE}</small>}
+      </span>
     </label>
   );
 
   const answerMethodPicker = (
     <label>
-      Answer Method
+      <span id="retry-answer-method-label">Answer Method</span>
       <select
         name="answer-method"
         value={selectedAnswerMethod}
+        aria-labelledby="retry-answer-method-label"
+        aria-describedby={typingAvailable ? undefined : "retry-typing-availability"}
         onChange={(event) => {
           const method = ANSWER_METHOD_OPTIONS.find((option) => option === event.target.value);
           if (method) handleAnswerMethodChange(method);
         }}
       >
-        {ANSWER_METHOD_OPTIONS.map((method) => (
-          <option key={method} value={method}>{ANSWER_METHODS[method].label}</option>
-        ))}
+        {ANSWER_METHOD_OPTIONS.map((method) => {
+          const locked = method === "typing" && !typingAvailable;
+          return (
+            <option key={method} value={method} disabled={locked}>
+              {locked ? "🔒 " : ""}{ANSWER_METHODS[method].label}
+            </option>
+          );
+        })}
       </select>
+      {!typingAvailable && <small id="retry-typing-availability">{TYPING_UNAVAILABLE_MESSAGE}</small>}
     </label>
   );
 
@@ -733,6 +777,7 @@ export const App = () => {
           level={selectedLevel}
           difficulty={selectedDifficulty}
           answerMethod={selectedAnswerMethod}
+          typingAvailable={typingAvailable}
           choiceAvailable={choiceAvailable}
           progress={topicProgress}
           bestScores={bestScores}
@@ -749,6 +794,7 @@ export const App = () => {
   }
 
   const revealingWrongChoice = run.wrongChoice?.phase === "waiting-for-impact" ? undefined : run.wrongChoice;
+  const runHintsEnabled = getEffectiveHints(run.answerMethod, run.hintsEnabled);
 
   return (
     <main className="game">
@@ -921,13 +967,13 @@ export const App = () => {
             {run.correctChoice && gameplay === "survival" && !isGameOver && (
               <span className="translation__accepted">✓ {run.correctChoice}</span>
             )}
-            {run.hintVisible && (
+            {runHintsEnabled && run.hintVisible && (
               <span className="translation__clue">
                 Translation <strong>{currentWord.translation}</strong>
               </span>
             )}
           </p>
-          {run.hintsEnabled && !isGameOver && (
+          {runHintsEnabled && !isGameOver && (
             <button
               className="translation__hint"
               type="button"

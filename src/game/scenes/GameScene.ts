@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/gameConfig";
 import { getAsteroidDuration } from "../config/difficulty";
-import { WRONG_ANSWER_FEEDBACK_MS } from "../config/answerMethod";
+import { MULTIPLE_CHOICE_INCORRECT_FEEDBACK_MS } from "../config/answerMethod";
 import { getSurvivalTiming, HINT_RECHARGE_SECONDS } from "../config/gameplay";
 import { ASTEROID_TEXTURES, AsteroidManager } from "../asteroids/AsteroidManager";
 import { GameEvents, type GameEventMap, type RunConfig, type ShotRequest } from "../GameEvents";
@@ -256,8 +256,8 @@ export class GameScene extends Phaser.Scene {
   private readonly handleAnswerFeedback = (question: GameEventMap["answer-feedback-start"]) => {
     if (question.runId !== this.config.runId || this.phase !== "playing") return;
 
-    this.time.delayedCall(WRONG_ANSWER_FEEDBACK_MS, () => {
-      this.completedAnswerFeedback = question;
+    this.time.delayedCall(MULTIPLE_CHOICE_INCORRECT_FEEDBACK_MS, () => {
+      if (question.runId === this.config.runId && this.phase === "playing") this.completedAnswerFeedback = question;
     });
   };
 

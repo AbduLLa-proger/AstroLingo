@@ -19,14 +19,15 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 - Scores, combo multipliers up to ×4, victory and defeat summaries, and personal bests stored locally by objective, gameplay, and difficulty. Classic retains the existing record keys. [Scoring rules](src/game/config/scoring.ts) · [Gameplay configuration](src/game/config/gameplay.ts)
 - Pause and resume, automatic pause on tab switches, restart, and return to menu through a typed React–Phaser event bridge. Survival flight and spawning pause during wave transitions. [Game app](src/App.tsx) · [Game events](src/game/GameEvents.ts) · [Game scene](src/game/scenes/GameScene.ts)
 - **Restart** in the pause menu starts a fresh countdown with the current objective, gameplay, topic, and difficulty. It resets the run while keeping personal bests. [Game app](src/App.tsx)
-- Optional hints can be enabled before a run. The single charge reveals the full English translation of the current word and recharges after 60 seconds of play. Pause freezes the countdown. [Game app](src/App.tsx) · [Game scene](src/game/scenes/GameScene.ts)
+- Optional hints are available in Typing. The single charge reveals the full English translation and recharges after 60 seconds of play. Pause freezes recharge. Start and retry settings disable the hint control for Multiple Choice and restore the saved preference when Typing is selected again. [Game app](src/App.tsx) · [Game scene](src/game/scenes/GameScene.ts)
 - Asteroids render 15% smaller in Classic and Survival. The Survival target marker scales with them. [Asteroid manager](src/game/asteroids/AsteroidManager.ts)
 - Asteroid variants, a parallax star field, a gradient laser with muzzle and impact flashes, explosions, and procedural audio. [Game scene](src/game/scenes/GameScene.ts) · [Game audio](src/game/audio/gameAudio.ts)
 
 ### Vocabulary and web interface
 
 - Typing and Multiple Choice work with either gameplay option and objective. Compact screens and mobile Telegram default to Multiple Choice. The game saves an explicit choice and keeps personal bests separate by answer method. Existing Typing records retain their keys. [Game app](src/App.tsx) · [Start menu](src/components/StartMenu.tsx) · [Record keys](src/game/config/gameplay.ts)
-- Multiple Choice presents four unique translations with touch controls and optional number keys. A wrong choice reveals the answer for 400 ms of play and advances the question while asteroids continue moving. The collision path and feedback timer coordinate to advance the question once. [Answer panel](src/components/MultipleChoiceAnswers.tsx) · [Answer generation](src/game/utils/generateAnswerOptions.ts) · [Tests](tests/multipleChoice.test.mjs)
+- Typing requires 768 CSS pixels of usable width, plus 600 CSS pixels of usable height on touch-first screens. Telegram safe areas and the stable host viewport count toward the available space. The menu shows locked Typing on smaller screens and uses Multiple Choice for new runs while preserving the user's preference. Active runs keep their answer method when the viewport changes. [Answer configuration](src/game/config/answerMethod.ts) · [Platform hook](src/platform/useGamePlatform.ts)
+- Multiple Choice presents four unique translations with touch controls and optional number keys. A wrong choice locks the options and highlights the answer for 1200 ms of play while asteroids continue moving. The collision path and feedback timer coordinate to advance the question once. Restart and Game Over discard stale feedback. [Answer panel](src/components/MultipleChoiceAnswers.tsx) · [Answer generation](src/game/utils/generateAnswerOptions.ts) · [Tests](tests/multipleChoice.test.mjs)
 - 302 Russian-to-English prompts across 13 topics, including 25 prompts each in **Vegetables** and **Computers**. The menu supports each topic and an **All words** pool. Prompts have a single-word primary answer, and some accept additional translations. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
 - **English level** filters the selected topic by A1–C2 and applies to progress, missed-word practice, and each vocabulary cycle. Every level has enough prompts for a Mission in **All words**. Empty topic and level combinations receive a message in the menu. [Dictionary](src/data/words.ts) · [Game app](src/App.tsx)
 - Shuffled vocabulary cycles, Classic missed-word feedback, and a retry that prioritizes unresolved words from the most recent run. Survival adds the unresolved prompt to review when the run ends in defeat. [Word queue](src/game/utils/wordOrder.ts) · [Game app](src/App.tsx)
@@ -46,6 +47,7 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 - [x] On short screens, place **Hint** beside **Fire** and fill the side space with the existing background art. At 390 × 388 CSS pixels in Chrome emulation, the playfield grew from 184 to 212 CSS pixels in height. Collapse retry options under **Change settings** so the score, missed words, and main actions have more space. [Game app](src/App.tsx) · [Layout styles](src/App.css)
 - [x] Record a desktop Chrome emulation baseline for the menu and Survival and compare resource counts after repeated restarts.
 - [x] Verify Typing on desktop and Multiple Choice at 320 × 340 CSS pixels in Chrome. Exercise all four gameplay and objective combinations, pause and restart during answer feedback, an impact during feedback, and single-word retry.
+- [x] Verify the updated answer controls in Chromium at 390 × 844 and 844 × 390 CSS pixels on touch, 820 × 1180 on a tablet, and 1280 × 900 on desktop. Check fallback and preference restoration, Telegram safe-area and viewport events, incorrect-answer lockout, pause, resume, restart, nonfatal and fatal impacts, and a Survival wave transition.
 - [ ] Repeat the checks on physical Android and iOS devices. Verify the native keyboard, safe areas, rotation, focus, menu response, and Survival frame times with multiple asteroids.
 
 #### Performance before the main menu refresh
@@ -81,13 +83,18 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 - [x] Simulate an Android Telegram launch in Chrome. Check default selection, safe areas, and paused answer feedback while the Mini App is hidden.
 - [x] Publish Multiple Choice to the production Mini App URL. The maintainer confirmed the updated game works. [Production release](https://github.com/AbduLLa-proger/AstroLingo/commit/04c3fc9cb9b58c2d6e007d69aa87176ca68f722b)
 - [x] Verify in Chromium that a simulated Telegram launch establishes a session, a regular browser launch sends no authorization request, and a failed request leaves gameplay and local progress available.
-- [ ] Verify Mission, Endless, Classic, and Survival with the updated build in the native Telegram WebView on Android and iOS. Check that the four choices fit without a keyboard, Typing fits with the keyboard open, and both respect the native safe-area values.
+- [ ] Verify Mission, Endless, Classic, and Survival in the native Telegram WebView on Android and iOS. Check the four choices on phones, Typing with the keyboard open on supported tablets, and safe areas in both modes.
 - [x] Configure the server secrets in Production and publish the authorization function. The first native check exposed a module-loading error in the hosted function.
 - [x] Reproduce the module-loading failure with the production deployment's Vercel Node builder. Build the correction with the same builder and verify signed login, session reuse, and rejection of a modified Telegram ID using the packaged JavaScript.
-- [ ] Deploy the ESM import fix and verify session creation, cookie storage, and guest fallback in native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
+- [x] Deploy the ESM import fix and verify that the production session endpoint returns `401` to a guest `GET` and `400` to a `POST` without launch data.
+- [x] Verify signed Telegram login in the real Android Mini App. In Production at [`ae58558`](https://github.com/AbduLLa-proger/AstroLingo/commit/ae585580dd38fab626bd5c892cc6ebe532e385f7), Vercel recorded `POST /api/session/telegram` returning `204` with 318 ms execution and 703 ms total response time. The `ERR_MODULE_NOT_FOUND` failure is resolved.
+- [ ] Verify signed Telegram login on iOS and guest fallback on native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
 
 ## Planned
 
+### Cross-device progress
+
+- [ ] Verify reuse of the session cookie before implementing progress synchronization. After the signed `POST`, check that a subsequent `GET /api/session/telegram` in the same native WebView returns `204` with the cookie. Confirm `401` for the guest request without a cookie. Cover Android and iOS.
 - [ ] Persist learned vocabulary and personal bests on the server, then wire up guest import and cross-device synchronization. Verify the same account on Android and iOS. [Storage and merge rules](docs/progress-sync.md#storage-and-merge-rules)
 
 ## Future
@@ -97,9 +104,9 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 - [ ] **Leaderboard.** Add rankings keyed to comparable game objectives, gameplay settings, and challenge rules.
 - [ ] **Achievements.** Recognize learning milestones and gameplay accomplishments.
 - [ ] **Settings.** Add sound controls and gameplay preferences, then store them with the appropriate local or synced scope.
-- [ ] **Telegram Stars.** Evaluate optional monetization after the Mini App and account flows are established. Define purchase fulfillment and recovery before enabling paid features.
+- [ ] **Telegram Stars.** Evaluate optional monetization after the Mini App and account flows are established, including future ship unlocks and cosmetic purchases. Define purchase fulfillment and recovery before enabling paid features.
 
 ### Visual updates after the cross-device milestones
 
-- [ ] **Rounder asteroids.** Create rounder silhouettes for the existing sprite variants. Keep their crater detail and check target readability in a busy Survival wave. Preserve the current flight, impact timing, and texture budget for mobile.
-- [ ] **Ship selection.** Add a cosmetic ship selector to the start menu and remember the choice on the device. Keep the current ship as the default. Use the selected texture for each run, with consistent collision timing and a laser origin that fits each sprite. Check that the selector and the additional artwork fit the mobile startup budget.
+- [ ] **Asteroid redesign.** Prepare several rounder sprite variants with transparent backgrounds, realistic rocky surfaces, craters, and visible depth. Keep varied sizes, randomized rotation, and the current flight and impact timing. Check readability in Classic and Survival, alignment between the visible sprite and its collision bounds, and texture sizes on mobile. Prepare and review the replacements as a separate asset task.
+- [ ] **Spaceship selection and unique lasers.** Keep the current ship as the default. Add a preview to the start-menu selector and persist the choice across sessions. Give each ship a stable, unique ID and its own sprite, laser origin, and palette for the beam, glow, particles, and electrical effects. Provisional pairings are Interceptor in blue, Phoenix in red, Spectre in purple, Viper in green, and Solaris in gold. Use a shared catalog so new ships and palettes can be added without changing game rules. Keep the first release cosmetic and preserve damage, fire rate, collision timing, score, and combo. Check the selector and artwork against the mobile startup budget.

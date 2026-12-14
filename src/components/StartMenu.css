@@ -243,6 +243,17 @@
   padding: 6px 9px;
 }
 
+.start-menu__objective:has(input:disabled) {
+  border-color: #344159;
+  background: #141c2c;
+  color: #b4bdd8;
+  cursor: not-allowed;
+}
+
+.start-menu__choice-input:disabled {
+  cursor: not-allowed;
+}
+
 .start-menu__record {
   color: #c1c9dd;
   font-size: 11px;

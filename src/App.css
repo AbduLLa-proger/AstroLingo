@@ -683,10 +683,22 @@
 }
 
 .hint-option input {
+  flex: none;
   width: 16px;
   height: 16px;
   margin: 0;
   accent-color: #83cfff;
+}
+
+.game-over__options .hint-option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.game-over__options label small {
+  display: block;
+  color: #b4bdd8;
+  font-size: 11px;
+  line-height: 1.3;
 }
 
 .game-over__options select {

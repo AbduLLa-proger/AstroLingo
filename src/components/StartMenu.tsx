@@ -6,7 +6,7 @@ import {
   type WordSection,
 } from "../data/words";
 import { GAME_MODES, MAX_WAVE, type Difficulty, type GameMode } from "../game/config/difficulty";
-import { ANSWER_METHOD_OPTIONS, ANSWER_METHODS, type AnswerMethod } from "../game/config/answerMethod";
+import { ANSWER_METHOD_OPTIONS, ANSWER_METHODS, TYPING_UNAVAILABLE_MESSAGE, type AnswerMethod } from "../game/config/answerMethod";
 import { GAMEPLAY_MODES, getBestScoreKey, type GameplayMode } from "../game/config/gameplay";
 import "./StartMenu.css";
 
@@ -17,6 +17,7 @@ interface StartMenuProps {
   level: EnglishLevelFilter;
   difficulty: Difficulty;
   answerMethod: AnswerMethod;
+  typingAvailable: boolean;
   choiceAvailable: boolean;
   progress: { learned: number; total: number };
   bestScores: Readonly<Record<string, number>>;
@@ -202,6 +203,7 @@ export const StartMenu = ({
   level,
   difficulty,
   answerMethod,
+  typingAvailable,
   choiceAvailable,
   progress,
   bestScores,
@@ -243,6 +245,7 @@ export const StartMenu = ({
           <div className="start-menu__objectives">
             {ANSWER_METHOD_OPTIONS.map((method) => {
               const { label, description } = ANSWER_METHODS[method];
+              const locked = method === "typing" && !typingAvailable;
               return (
                 <label className="start-menu__objective" key={method}>
                   <input
@@ -251,12 +254,17 @@ export const StartMenu = ({
                     name="answer-method"
                     value={method}
                     checked={answerMethod === method}
+                    disabled={locked}
                     onChange={() => onAnswerMethodChange(method)}
                     aria-labelledby={`answer-method-${method}`}
                     aria-describedby={`answer-method-description-${method}`}
                   />
-                  <strong id={`answer-method-${method}`}>{label}</strong>
-                  <span className="start-menu__record" id={`answer-method-description-${method}`}>{description}</span>
+                  <strong id={`answer-method-${method}`}>
+                    {locked && <span aria-hidden="true">🔒 </span>}{label}
+                  </strong>
+                  <span className="start-menu__record" id={`answer-method-description-${method}`}>
+                    {locked ? TYPING_UNAVAILABLE_MESSAGE : description}
+                  </span>
                 </label>
               );
             })}

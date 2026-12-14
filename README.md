@@ -13,10 +13,10 @@ Each objective supports two gameplay options. **Classic** presents one asteroid 
 
 ## Answer methods
 
-- **Typing.** Enter the English translation and press **Enter** or select **Fire**. This is the default on larger screens.
-- **Multiple Choice.** Tap one of four translations or press `1`–`4` on a physical keyboard. This is the default on compact screens and in the Telegram Mini App on Android and iOS. After a wrong choice the game reveals the correct translation briefly, then changes the question while the asteroids continue to fly. A single-word selection opens a new attempt after the next impact.
+- **Typing.** Enter the English translation and press **Enter** or select **Fire**. Typing requires at least 768 CSS pixels of available width. Touch-first screens also need at least 600 CSS pixels of available height so landscape phones still use Multiple Choice.
+- **Multiple Choice.** Tap one of four translations or press `1`–`4` on a physical keyboard. This mode works on every screen and is the default in mobile Telegram. After a wrong choice the game locks the options and shows the correct translation for 1.2 seconds of play, then changes the question while the asteroids continue to fly. A single-word selection opens a new attempt after an impact.
 
-An explicit selection is saved in the browser and applies to both objectives and gameplay options.
+An explicit selection is saved in the browser and applies to both objectives and gameplay options. A new run falls back to Multiple Choice when Typing is unavailable. The active run keeps its answer method while the screen resizes or rotates.
 
 ## Current features
 
@@ -24,7 +24,7 @@ An explicit selection is saved in the browser and applies to both objectives and
 - **English levels.** A1–C2 are approximate practice groupings assigned to each prompt. **All levels** includes the full vocabulary of the chosen topic. **All words** offers a pool for every level. The level tags use published learner vocabulary research as a guide. [Oxford word lists](https://www.oxfordlearnersdictionaries.com/us/about/wordlists/oxford3000-5000.html) · [English Vocabulary Profile](https://www.cambridge.org/core/journals/english-profile-journal/article/completing-the-english-vocabulary-profile-c1-and-c2-vocabulary/418955FC7ED2455E98A499BC40C2C816)
 - **Difficulty and scores.** Easy, Normal, and Hard change how much time you have to translate. Runs start with three lives, combo multipliers reach ×4, and the browser stores separate records for each objective, gameplay option, difficulty, and answer method.
 - **Game feedback.** The HUD shows score, lives, and wave progress. Countdown and wave transitions frame the action. Missed words appear after collisions and in the victory or defeat summary.
-- **Hints.** Enable hints before a run to start with one charge. A hint reveals the full English translation of the current word. The charge returns after 60 seconds of play and recharge pauses with the game.
+- **Hints.** Enable hints before a Typing run to start with one charge. A hint reveals the full English translation of the current word. The charge returns after 60 seconds of play and recharge pauses with the game. The saved preference is restored when you return to Typing.
 - **Controls and presentation.** The game supports pause and resume, automatic pause when switching tabs, and a compact layout when the visible viewport shrinks. Phaser renders asteroid variants, a parallax star field, a gradient laser, and asteroid explosions. The Web Audio API synthesizes sound effects.
 - **Start menu.** Choose Classic or Survival, compare personal bests for Mission and Endless, and select a topic from the grid. Start remains visible while the settings scroll on short screens.
 
@@ -72,7 +72,7 @@ The next milestones are validating the Mini App on physical mobile devices and i
 
 AstroLingo can start as a browser game or connect to Telegram as a Mini App. In Telegram it requests the expanded view, accounts for Telegram's safe-area and viewport updates, and pauses when minimized. Back opens the pause menu during a run and returns to the main menu from pause or results. [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)
 
-To test on a phone, run `yarn build`, serve `dist/` at the root of an HTTPS URL, and configure that URL as a Mini App for your bot in BotFather. Open the Mini App from the bot and check the four-answer layout in Multiple Choice and the keyboard layout in Typing. [Telegram launch options](https://core.telegram.org/bots/webapps#implementing-mini-apps) · [HTTPS URL requirement](https://core.telegram.org/bots/api#webappinfo)
+To test on a mobile device, run `yarn build`, serve `dist/` at the root of an HTTPS URL, and configure that URL as a Mini App for your bot in BotFather. Open the Mini App from the bot and check the four-answer layout on phones and the Typing keyboard layout on supported tablets. [Telegram launch options](https://core.telegram.org/bots/webapps#implementing-mini-apps) · [HTTPS URL requirement](https://core.telegram.org/bots/api#webappinfo)
 
 #### Configure Telegram authorization on Vercel
 
