@@ -49,6 +49,8 @@ export const connectTelegram = async (
   let systemInsets = emptyInsets;
   let contentInsets = emptyInsets;
   const safeAreaInsets = { ...emptyInsets };
+  let recheckSession: (() => void) | undefined;
+  const onForeground = () => recheckSession?.();
 
   const updateInsets = () => {
     for (const side of sides) {
@@ -65,6 +67,7 @@ export const connectTelegram = async (
     on("visibility_changed", ({ is_visible }) => {
       active = is_visible;
       if (!active) onHidden();
+      else onForeground();
     }),
     on("viewport_changed", ({ height, is_state_stable }) => {
       if (Number.isFinite(height) && height > 0 && (is_state_stable || viewportHeight === undefined)) {
@@ -94,6 +97,8 @@ export const connectTelegram = async (
   };
   const dispose = () => {
     setBackVisible(false);
+    window.removeEventListener("online", onForeground);
+    document.removeEventListener("visibilitychange", onForeground);
     for (const off of unsubscribe) off();
     for (const side of sides) rootStyle.removeProperty(`--game-safe-${side}`);
     disposeSdk();
@@ -110,7 +115,10 @@ export const connectTelegram = async (
     throw error;
   }
 
-  void startTelegramSession(retrieveRawInitData, window.location.protocol, signal);
+  window.addEventListener("online", onForeground);
+  document.addEventListener("visibilitychange", onForeground);
+  void startTelegramSession(retrieveRawInitData, window.location.protocol, signal, () => active && !document.hidden)
+    .then((recheck) => { recheckSession = recheck; });
   return {
     isMobile,
     setBackVisible,

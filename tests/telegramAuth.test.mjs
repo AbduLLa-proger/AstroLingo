@@ -139,6 +139,35 @@ test("session validation rejects modified cookies, duplicate cookies, wrong secr
   assert.equal(readTelegramSession(request(cookie), createSecretKey(Buffer.alloc(32)), NOW), undefined);
 });
 
+test("the endpoint rejects missing, damaged and expired cookies and a fresh launch restores the session", async (context) => {
+  setEnvironment(context, { TELEGRAM_BOT_TOKEN: BOT_TOKEN, ASTROLINGO_SESSION_SECRET: SESSION_SECRET });
+  context.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const login = (authDate) => POST(postRequest(JSON.stringify({ initData: makeInitData(authDate) })));
+  const initial = await login(NOW);
+  assert.equal(initial.status, 204);
+  const cookie = initial.headers.get("set-cookie").split(";")[0];
+  const [name, value] = cookie.split("=");
+  const damaged = `${name}=${value[0] === "A" ? "B" : "A"}${value.slice(1)}`;
+  const get = (value) => GET(new Request(ENDPOINT, value ? { headers: { cookie: value } } : undefined));
+
+  context.mock.timers.tick(3599 * 1000);
+  assert.equal(get(cookie).status, 204);
+  for (const invalid of [undefined, "__Host-astrolingo-session=invalid%20value", damaged]) {
+    const response = get(invalid);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.equal(await response.text(), "");
+  }
+
+  context.mock.timers.tick(1000);
+  assert.equal(get(cookie).status, 401);
+  assert.equal((await login(NOW)).status, 401);
+  const reopened = await login(NOW + 3600);
+  assert.equal(reopened.status, 204);
+  assert.equal(get(reopened.headers.get("set-cookie").split(";")[0]).status, 204);
+});
+
 test("the endpoint rejects missing initData, bad JSON, oversized, insecure and cross-origin requests", async (context) => {
   setEnvironment(context, { TELEGRAM_BOT_TOKEN: BOT_TOKEN, ASTROLINGO_SESSION_SECRET: SESSION_SECRET });
   for (const body of [undefined, "{}", '{"initData":""}', '{"initData":3}', "{invalid"]) {
@@ -184,23 +213,93 @@ test("missing or invalid server-side secrets fail closed", async (context) => {
   assert.equal(GET(new Request(ENDPOINT)).status, 503);
 });
 
-test("the browser skips guest, HTTP and cancelled launches and sends raw SDK data only on HTTPS", async (context) => {
+test("the browser skips guest, HTTP and cancelled launches and checks the cookie after the signed POST", async (context) => {
   const controller = new AbortController();
+  context.after(() => controller.abort());
+  const visible = () => true;
   const fetch = context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
-  await startTelegramSession(() => undefined, "https:", controller.signal);
-  await startTelegramSession(() => makeInitData(), "http:", controller.signal);
-  await startTelegramSession(() => makeInitData(), "https:", AbortSignal.abort());
+  await startTelegramSession(() => undefined, "https:", controller.signal, visible);
+  await startTelegramSession(makeInitData, "http:", controller.signal, visible);
+  await startTelegramSession(makeInitData, "https:", AbortSignal.abort(), visible);
   assert.equal(fetch.mock.callCount(), 0);
 
   const raw = makeInitData();
-  await startTelegramSession(() => raw, "https:", controller.signal);
-  const [url, request] = fetch.mock.calls[0].arguments;
-  assert.equal(url, "/api/session/telegram");
-  assert.equal(request.method, "POST");
-  assert.equal(request.credentials, "same-origin");
-  assert.equal(request.redirect, "error");
-  assert.deepEqual(JSON.parse(request.body), { initData: raw });
+  const recheck = await startTelegramSession(() => raw, "https:", controller.signal, visible);
+  assert.equal(fetch.mock.callCount(), 2);
+  const [[, post], [, get]] = fetch.mock.calls.map(({ arguments: args }) => args);
+  for (const { arguments: [url, request] } of fetch.mock.calls) {
+    assert.equal(url, "/api/session/telegram");
+    assert.equal(request.credentials, "same-origin");
+    assert.equal(request.mode, "same-origin");
+    assert.equal(request.cache, "no-store");
+    assert.equal(request.redirect, "error");
+  }
+  assert.equal(post.method, "POST");
+  assert.deepEqual(JSON.parse(post.body), { initData: raw });
+  assert.equal(get.method, "GET");
+  assert.equal(get.body, undefined);
+  assert.equal(get.headers, undefined);
+  await recheck();
+  assert.equal(fetch.mock.callCount(), 2);
+});
 
-  fetch.mock.mockImplementation(async () => { throw new Error("Offline"); });
-  await assert.doesNotReject(startTelegramSession(() => raw, "https:", controller.signal));
+test("failed launches never use an older cookie", async (context) => {
+  const controller = new AbortController();
+  context.after(() => controller.abort());
+  const responses = [401, 503, undefined];
+  const fetch = context.mock.method(globalThis, "fetch", async () => {
+    const status = responses.shift();
+    if (status === undefined) throw new Error("Offline");
+    return new Response(null, { status });
+  });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    assert.equal(await startTelegramSession(makeInitData, "https:", controller.signal, () => true), undefined);
+  }
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [, request] }) => request.method), ["POST", "POST", "POST"]);
+});
+
+test("the browser checks expiry once on foreground and never resubmits stale launch data", async (context) => {
+  context.mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW * 1000 });
+  const controller = new AbortController();
+  context.after(() => controller.abort());
+  const responses = [204, 204, 401];
+  const fetch = context.mock.method(globalThis, "fetch", async () => new Response(null, { status: responses.shift() }));
+  const read = context.mock.fn(makeInitData);
+  let visible = true;
+  const recheck = await startTelegramSession(read, "https:", controller.signal, () => visible);
+
+  context.mock.timers.tick(3599 * 1000);
+  await recheck();
+  assert.equal(fetch.mock.callCount(), 2);
+  visible = false;
+  context.mock.timers.tick(1000);
+  assert.equal(fetch.mock.callCount(), 2);
+  visible = true;
+  await Promise.all([recheck(), recheck()]);
+  await recheck();
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [, request] }) => request.method), ["POST", "GET", "GET"]);
+  assert.equal(read.mock.callCount(), 1);
+});
+
+test("a transient GET failure can recover and abort cancels the session timer", async (context) => {
+  context.mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW * 1000 });
+  const controller = new AbortController();
+  context.after(() => controller.abort());
+  const responses = [204, undefined, 204];
+  const fetch = context.mock.method(globalThis, "fetch", async () => {
+    const status = responses.shift();
+    if (status === undefined) throw new Error("Offline");
+    return new Response(null, { status });
+  });
+  const visible = context.mock.fn(() => true);
+  const recheck = await startTelegramSession(makeInitData, "https:", controller.signal, visible);
+  await recheck();
+  assert.equal(fetch.mock.callCount(), 2);
+
+  context.mock.timers.tick(30_000);
+  await recheck();
+  assert.equal(fetch.mock.callCount(), 3);
+  controller.abort();
+  context.mock.timers.tick(3600 * 1000);
+  assert.equal(visible.mock.callCount(), 2);
 });

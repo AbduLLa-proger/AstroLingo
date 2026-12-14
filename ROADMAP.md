@@ -9,6 +9,8 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 - Defined account validation, device-local fallback, storage boundaries, and merge rules for cross-device progress. [Cross-device progress design](docs/progress-sync.md)
 - Implemented server-side Telegram launch validation and a one-hour, encrypted session cookie. Background sign-in preserves local play. Added tests for invalid signatures, expired launch data, missing secrets, rejected origins, and tampered sessions. [Session endpoint](api/session/telegram.ts) · [Authorization tests](tests/telegramAuth.test.mjs)
 - Authorization tests now load the emitted Node.js ESM files in an isolated directory. This catches runtime import paths that refer to TypeScript sources absent from the Vercel Function. [Authorization tests](tests/telegramAuth.test.mjs)
+- Telegram launches verify cookie reuse with a background `GET` after a successful `POST`. The client checks expiry on the one-hour timer or when the Mini App returns to the foreground. Tests cover absent and damaged cookies, the one-hour boundary, and sign-in with a fresh launch after expiry. [Client session check](src/platform/telegramSession.ts) · [Authorization tests](tests/telegramAuth.test.mjs)
+- Designed the PostgreSQL schema, per-account merge rules, offline queue, and extension points for cross-device progress. [Cross-device progress design](docs/progress-sync.md)
 
 ### Gameplay
 
@@ -48,6 +50,7 @@ This roadmap tracks the working project. **Completed** items have corresponding 
 - [x] Record a desktop Chrome emulation baseline for the menu and Survival and compare resource counts after repeated restarts.
 - [x] Verify Typing on desktop and Multiple Choice at 320 × 340 CSS pixels in Chrome. Exercise all four gameplay and objective combinations, pause and restart during answer feedback, an impact during feedback, and single-word retry.
 - [x] Verify the updated answer controls in Chromium at 390 × 844 and 844 × 390 CSS pixels on touch, 820 × 1180 on a tablet, and 1280 × 900 on desktop. Check fallback and preference restoration, Telegram safe-area and viewport events, incorrect-answer lockout, pause, resume, restart, nonfatal and fatal impacts, and a Survival wave transition.
+- [x] The maintainer verified the mobile improvements and confirmed that Survival works. The 1200 ms wrong-answer feedback was accepted for mobile play.
 - [ ] Repeat the checks on physical Android and iOS devices. Verify the native keyboard, safe areas, rotation, focus, menu response, and Survival frame times with multiple asteroids.
 
 #### Performance before the main menu refresh
@@ -88,14 +91,15 @@ Each version had nine menu loads, 60 topic changes, and three five-second Surviv
 - [x] Reproduce the module-loading failure with the production deployment's Vercel Node builder. Build the correction with the same builder and verify signed login, session reuse, and rejection of a modified Telegram ID using the packaged JavaScript.
 - [x] Deploy the ESM import fix and verify that the production session endpoint returns `401` to a guest `GET` and `400` to a `POST` without launch data.
 - [x] Verify signed Telegram login in the real Android Mini App. In Production at [`ae58558`](https://github.com/AbduLLa-proger/AstroLingo/commit/ae585580dd38fab626bd5c892cc6ebe532e385f7), Vercel recorded `POST /api/session/telegram` returning `204` with 318 ms execution and 703 ms total response time. The `ERR_MODULE_NOT_FOUND` failure is resolved.
-- [ ] Verify signed Telegram login on iOS and guest fallback on native Android and iOS WebViews. [Authorization setup](README.md#configure-telegram-authorization-on-vercel)
+- [x] Verify cookie reuse in the production build in Chromium with simulated Android and iOS launch parameters. Confirm expiry returns `401`, and verify that an unavailable API preserves a saved record and new learning progress after reload. Confirm the public production endpoint still returns `401` to a guest `GET`.
+- [ ] After publishing the cookie-check client, verify `POST 204` followed by `GET 204` in the real Android and iOS Telegram WebViews. On both platforms, verify `GET 401` after one hour in the same launch, fresh sign-in after reopening from Telegram, and local progress during a network outage. [Native verification](docs/progress-sync.md#native-verification-before-enabling-sync)
 
 ## Planned
 
 ### Cross-device progress
 
-- [ ] Verify reuse of the session cookie before implementing progress synchronization. After the signed `POST`, check that a subsequent `GET /api/session/telegram` in the same native WebView returns `204` with the cookie. Confirm `401` for the guest request without a cookie. Cover Android and iOS.
-- [ ] Persist learned vocabulary and personal bests on the server, then wire up guest import and cross-device synchronization. Verify the same account on Android and iOS. [Storage and merge rules](docs/progress-sync.md#storage-and-merge-rules)
+- [ ] After native session verification, add PostgreSQL migrations and the account-scoped progress endpoints. Test concurrent merges, request replay, and account isolation. [PostgreSQL schema and merge rules](docs/progress-sync.md#storage-and-merge-rules)
+- [ ] Wire up guest import, durable offline changes, and cross-device synchronization. Verify the same account on Android and iOS. [API and device behavior](docs/progress-sync.md#api-and-device-behavior)
 
 ## Future
 
